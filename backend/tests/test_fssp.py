@@ -20,6 +20,14 @@ def parse(*texts):
 
 
 class FsspTests(unittest.TestCase):
+    def test_osp_code(self):
+        for label in ("ВКСП", "ВКПС"):
+            fields, _ = parse(f"Судебный пристав Тестовый ОСП (Код по {label}: 01234)")
+            self.assertEqual(fields["osp_code"]["value"], "01234")
+            self.assertTrue(fields["osp_code"]["regions"])
+        fields, _ = parse("Код по ВКСП: 123456")
+        self.assertIsNone(fields["osp_code"]["value"])
+
     def test_roles_and_regions(self):
         fields, _ = parse(
             "Получатель: Петров Пётр Петрович Судебный пристав-исполнитель Тестовый ОСП (код 123), "

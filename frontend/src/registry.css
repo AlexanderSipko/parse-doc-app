@@ -135,3 +135,40 @@
 .direct-corrections {background:var(--color-warning-soft);border-radius:6px;padding:8px;max-height:20vh;overflow:auto}
 .direct-corrections summary {cursor:pointer;font-weight:600}
 .direct-corrections .registry-actions {margin-top:6px}
+
+.request-card {display:grid; min-width:0; gap:7px; padding:9px; background:transparent; color:var(--color-text-secondary); border:1px solid transparent; text-align:left; border-radius:7px; font:14px/1.35 Arial,sans-serif; cursor:pointer; overflow-wrap:anywhere}
+.request-card:hover,.request-card:focus-visible {border-color:var(--color-action-border); background:var(--color-action-soft)}
+.request-top {display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap}
+.request-top strong {color:var(--color-action-strong); font-size:15px}
+.request-top b {color:var(--color-text); font-variant-numeric:tabular-nums}
+.request-top small {padding:3px 7px; background:var(--color-action-soft); color:var(--color-action-strong); border-radius:5px}
+.request-top small[data-status=checked],.request-top small[data-status=printed] {background:var(--color-verified); color:var(--color-success)}
+.request-top small[data-status=returned] {background:var(--color-warning-soft); color:var(--color-warning)}
+.group-document>input {margin-top:12px}
+.request-dialog {margin:auto; width:min(1060px,94vw); max-width:96vw; max-height:91dvh; padding:0; border:1px solid var(--color-border); border-radius:15px; color:var(--color-text); background:var(--color-surface); box-shadow:0 20px 70px #012f4233}
+.request-dialog[open] {display:flex; flex-direction:column}
+.request-dialog::backdrop {background:#012f4266}
+.request-head {display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:20px 24px 12px; overflow-wrap:anywhere}
+.request-head h2 {margin:6px 0; font-size:22px; color:var(--color-action-strong)}
+.request-head p {font-size:14px; color:var(--color-text-secondary)}
+.request-actions {padding:0 24px 14px; border-bottom:1px solid var(--color-border)}
+.request-actions .primary {font-size:14px; padding:8px 12px}
+.request-actions .letter-template {display:flex; align-items:center; gap:12px}
+.request-actions .letter-template select {max-width:320px; flex:1}
+.request-actions p:not(:empty) {margin-top:8px; color:var(--color-action-strong)}
+.request-actions p[role=alert] {color:var(--color-error)}
+.request-body {overflow:auto; overscroll-behavior:contain; min-height:0; padding:0 24px 22px}
+.request-body h3 {font-size:16px; margin:20px 0 9px; color:var(--color-action-strong)}
+.request-body .registry-values {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0}
+.request-body .registry-values>div {padding:10px 12px; background:var(--color-surface-subtle); border-radius:8px}
+.request-body dt {font-size:13px; margin-bottom:4px}
+.request-body dd {min-height:30px; font-size:16px; line-height:1.4; font-variant-numeric:tabular-nums}
+.request-body button {flex-shrink:0}
+.registry-column>.letter-template {margin:5px 9px}
+.registry-column>.primary {align-self:flex-start; margin:0 8px 6px; padding:7px; font-size:14px}
+@media(max-width:700px),(max-height:560px) {
+  .request-dialog[open] {display:block; overflow:auto}
+  .request-body {overflow:visible}
+  .request-body .registry-values {grid-template-columns:1fr}
+  .request-head,.request-body,.request-actions {padding-inline:14px}
+}

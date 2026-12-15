@@ -327,3 +327,15 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
 .pages.panning, .pages.panning * { cursor: grabbing }
 .letter-template { display: grid; gap: 5px; font-size: 13px; font-weight: 600; margin: 10px 0 }
 .letter-template select { min-width: 0; width: 100%; padding: 8px; font: 15px Arial, sans-serif; color: var(--color-text); border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface) }
+
+/* Page tools share one line. The expanded text search uses the full width. */
+.viewer .pages {padding:6px; gap:8px}
+.pages .page {padding:5px 8px 8px}
+.page-tools {display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin-bottom:5px}
+.page-tools .page-label {margin:0;white-space:nowrap; font-size:13px;font-weight:600;color:var(--color-text-secondary)}
+.page-tools .sheet-controls {display:contents}
+.page-tools .sheet-controls button,.page-tools .sheet-controls select {display:inline-flex;align-items:center;min-height:28px;padding:3px 7px;font:13px Arial,sans-serif}
+.page-tools .sheet-controls span {font:13px Arial,sans-serif;color:var(--color-text-secondary)}
+.page-tools .page-text {margin:0 0 0 auto}
+.page-tools .page-text[open] {flex-basis:100%; min-width:0}
+.page-tools .page-text summary {white-space:nowrap}

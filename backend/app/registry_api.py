@@ -10,13 +10,16 @@ from jinja2 import TemplateError
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from .incoming_numbers import DuplicateIncomingNumber
+from .osp_directory import DirectoryConflict
 from .access import require_grant, require_session
 from .letters import export_letters
 from .word_template import DOCX_TYPE
+from .source_document import SheetLayout
 from .sessions import SessionCookie
 from .subjects import SUBJECTS
 from .registry_validation import DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account
-from .registry_store import choose_template, RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
+from .registry_store import delete_returned, choose_templates, RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
 
 router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
 
@@ -32,7 +35,17 @@ class ReviewAccount(BaseModel):
     fields: list[ReviewField] = Field(max_length=20)
 
 
+class RecognitionSnapshot(BaseModel):
+    fields: dict[str, str | None] = Field(max_length=80)
+    accounts: list[str] = Field(max_length=100)
+
+
 class ReviewSubmission(BaseModel):
+    correction: bool = False
+    recognition: RecognitionSnapshot | None = None
+    source_sha256: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    layouts: dict[int, SheetLayout] = Field(default_factory=dict)
+    osp_revision: int | None = Field(default=None, ge=1)
     mode: Literal[1, 2] = 2
     debtor_type: Literal["person", "company"] | None = None
     document_id: str = Field(min_length=1, max_length=100)
@@ -77,7 +90,26 @@ def submit(submission: ReviewSubmission, session: SessionCookie = None):
     if not all(valid_account(account["fields"]) for account in accounts):
         raise HTTPException(422, "Проверьте каждый счёт должника. Номер должен содержать 20 цифр.")
     try:
-        return save_document(submission.document_id, submission.filename, fields, accounts, None if submission.debtor_type == "person" else submission.person_id, actor_id, submission.mode, submission.debtor_type)
+        return save_document(submission.document_id, submission.filename, fields, accounts, None if submission.debtor_type == "person" else submission.person_id, actor_id, submission.mode, submission.debtor_type,
+                             correction=submission.correction, osp_revision=submission.osp_revision, source_sha256=submission.source_sha256,
+                             recognition=submission.recognition.model_dump() if submission.recognition else None,
+                             layouts={k: v.model_dump() for k, v in submission.layouts.items()})
+    except DuplicateIncomingNumber as exc:
+        raise HTTPException(409, {"code": "duplicate_incoming_number", "message": str(exc),
+                                  "suggestion": exc.suggestion}) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (RegistryConflict, DirectoryConflict) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/documents/{document_id}")
+def remove_returned(document_id: str, mode: int, session: SessionCookie = None):
+    if mode not in (1, 2):
+        raise HTTPException(422, "Неизвестный маршрут")
+    require_grant(session, "verify1" if mode == 1 else "verify")
+    try:
+        return delete_returned(document_id, mode)
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -210,22 +242,45 @@ class TemplateChoice(BaseModel):
     key: str
 
 
+class TemplateSelection(Selection):
+    key: str
+
+
+@router.post("/letters/templates")
+def select_templates(choice: TemplateSelection, session: SessionCookie = None):
+    return _save_templates(choice.ids, choice.key, session)
+
+
 @router.post("/letters/{document_id}/template")
 def select_template(document_id: str, choice: TemplateChoice, session: SessionCookie = None):
+    return _save_templates([document_id], choice.key, session)
+
+
+def _save_templates(ids, key, session):
     require_grant(session, "print")
     try:
-        return choose_template(document_id, choice.key)
+        return choose_templates(ids, key)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
+@router.post("/letters/selection")
+def selected_letters(selection: Selection, session: SessionCookie = None):
+    require_grant(session, "print")
+    return _letter_response(ids=set(selection.ids))
+
+
 @router.get("/letters")
 def letters(document_id: str | None = None, session: SessionCookie = None, template: str | None = None):
     require_grant(session, "print")
+    return _letter_response(document_id, template)
+
+
+def _letter_response(document_id=None, template=None, ids=None):
     try:
-        content = export_letters(document_id, template)
+        content = export_letters(document_id, template, ids)
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except (TemplateError, InvalidOperation, ValueError, BadZipFile, ExpatError, OSError) as exc:

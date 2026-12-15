@@ -17,6 +17,7 @@ from .extractors.birth_date import BirthDateExtractor
 from .extractors.birth_year import BirthYearExtractor
 from .extractors.client_inn import ClientInnExtractor
 from .extractors.proceeding_date import ProceedingDateExtractor
+from .extractors.osp_code import OspCodeExtractor
 from .extractors.osp_address import OspAddressExtractor
 from .extractors.osp_name import OspNameExtractor
 from .extractors.enforcement_subject import EnforcementSubjectExtractor
@@ -35,7 +36,7 @@ class DocumentParser:
         BirthYearExtractor(),
         ClientInnExtractor(),
         ProceedingDateExtractor(),
-        OspNameExtractor(), OspAddressExtractor(),
+        OspCodeExtractor(), OspNameExtractor(), OspAddressExtractor(),
         EnforcementSubjectExtractor(),
         ResolutionTitleExtractor(),
     )

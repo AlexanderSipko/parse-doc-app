@@ -1,3 +1,4 @@
+import { modeTitle, verificationModes } from './verificationModes.js';
 import logo from './logo.svg';
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Download, Plus, ScanLine, Upload } from 'lucide-react';
@@ -5,6 +6,9 @@ import DocumentViewer from './DocumentViewer.jsx';
 import Reference from './Reference.jsx';
 import Registry from './Registry.jsx';
 import { DirectPrint } from './DirectPrint.jsx';
+import { OspLookup } from './OspDirectory.jsx';
+import RestoreOriginal from './RestoreOriginal.jsx';
+import { restoreReview } from './restoreReview.js';
 import SaveReview from './SaveReview.jsx';
 import StagePresence, { useStagePresence } from './StagePresence.jsx';
 import { Administration } from './ProfileControls.jsx';
@@ -13,7 +17,7 @@ import Login from './Login.jsx';
 import { AccountCard, BlockSummary, Field, canConfirmField, groupFieldRows } from './ReviewFields.jsx';
 import { ACCEPTED_DOCUMENTS, APP_NAME, APP_SUBTITLE, FORM_WIDTH } from './config.js';
 import { downloadReview, recognizeDocuments } from './documentApi.js';
-import { updateReviewField, switchDebtorType, formField, editField, prepareAccount, prepareReview, sectionsFor } from './reviewSchema.js';
+import { updateReviewField, switchDebtorType, formField, editField, prepareAccount, sectionsFor } from './reviewSchema.js';
 
 export default function App() {
   const [session, setSession] = useState(undefined);
@@ -43,7 +47,7 @@ export default function App() {
 function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
   const [view, setView] = useState('review');
   const [chosenMode, setChosenMode] = useState(2);
-  const modes = [1, 2].filter(mode => profile.grants.includes(mode === 1 ? 'verify1' : 'verify'));
+  const modes = verificationModes.filter(item => profile.grants.includes(item.grant)).map(item => item.id);
   const mode = modes.includes(chosenMode) ? chosenMode : modes[0];
   const canVerify = Boolean(mode);
   const stageCounts = useStagePresence(profile, onProfileChanged, onSessionEnded);
@@ -57,6 +61,8 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
   const [showMarkup, setShowMarkup] = useState(true);
   const [error, setError] = useState('');
   const current = results[selected];
+  const [deletedId, setDeletedId] = useState(null);
+  const [restore, setRestore] = useState(null);
   const [sources, setSources] = useState([]);
   const source = sources[selected];
   const canReview = current ? modes.includes(current.mode) : canVerify;
@@ -146,20 +152,47 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
     setResults(rows => rows.map((row, i) => i === selected ? { ...row, accounts: row.accounts.filter((_, j) => j !== index) } : row));
   }
 
-  function openReturned(person, document) {
-    const draft = prepareReview({
-      ...document, direct_fields: profile.direct_fields, document_id: document.id, person_id: person.id, status: 'processed', pages: [],
-    });
+  function openReturned(person, document, upload, file) {
+    if (busy) {
+      window.alert('Дождитесь завершения распознавания пакета.');
+      return;
+    }
     const existing = results.findIndex(row => row.document_id === document.id);
+    const cached = results[existing];
+    const reusable = sources[existing] && cached?.pages?.length &&
+      (!document.source_sha256 || cached.source_sha256 === document.source_sha256);
+    if (!upload && !reusable) {
+      setRestore({ person, document });
+      return;
+    }
+    const draft = restoreReview(document, person.id, profile.direct_fields, upload ?? cached);
+    const original = file ?? sources[existing];
     if (existing >= 0) {
-      setResults(rows => rows.map((row, index) => index === existing ? { ...draft, pages: row.pages } : row));
+      setResults(rows => rows.map((row, i) => i === existing ? draft : row));
+      setSources(files => files.map((item, i) => i === existing ? original : item));
       setSelected(existing);
     } else {
       setResults(rows => [...rows, draft]);
+      setSources(files => [...files, original]);
       setSelected(results.length);
     }
+    setRestore(null);
+    setError('');
     setActive(null);
     setView('review');
+  }
+
+  function removeReturned(id) {
+    setRestore(null);
+    setDeletedId(id);
+    const index = results.findIndex(row => row.document_id === id);
+    if (index >= 0) {
+      setResults(rows => rows.filter(row => row.document_id !== id));
+      setSources(items => items.filter((_, i) => i !== index));
+      setSelected(selected > index ? selected - 1 : Math.max(0, Math.min(selected, results.length - 2)));
+      setActive(null);
+    }
+    setView('registry');
   }
 
   function removeClearedRecords() {
@@ -177,7 +210,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
 
   function markSaved(saved, reviewed) {
     setResults(rows => rows.map(row => row.document_id === saved.id
-      ? { ...reviewed, person_id: saved.person_id, stored: true } : row));
+      ? { ...reviewed, person_id: saved.person_id, stored: true, legacySource: false, returned: false } : row));
   }
 
   return <>
@@ -185,12 +218,11 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
       <div className="workspace-header-left">
         <nav className="workspace-nav" aria-label="Верификация">
           <div className="brand"><img src={logo} width="32" height="32" alt="" /><span>{APP_NAME}<small>{APP_SUBTITLE}</small></span></div>
-          <button type="button" aria-pressed={view === 'review'} onClick={() => setView('review')}>Верификация {modes.length === 1 ? mode : ''}</button>
+          {!(view === 'review' && modes.length === 2) && <button type="button" aria-pressed={view === 'review'} onClick={() => setView('review')}>{modes.length === 1 ? modeTitle(mode) : 'Верификация'}</button>}
           {view === 'review' && modes.length === 2 && <select value={mode} disabled={busy}
             aria-label="Маршрут нового пакета" title="Маршрут нового пакета"
             onChange={event => setChosenMode(Number(event.target.value))}>
-            <option value="1">1 · Печать</option>
-            <option value="2">2 · Внесение</option>
+            {verificationModes.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>}
         </nav>
         <div className="workspace-actions" hidden={view !== 'review' || !canVerify}>
@@ -222,7 +254,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
         <nav className="workspace-nav" aria-label="Настройки и информация">
           {profile.is_admin && <button type="button" aria-pressed={view === 'admin'}
             onClick={() => setView('admin')}>Настройки</button>}
-          <button type="button" aria-pressed={view === 'reference'} onClick={() => setView('reference')}>Справочник</button>
+          <button type="button" aria-pressed={view === 'reference'} onClick={() => setView('reference')}>Информация</button>
         </nav>
         <div className="account-indicator">
           <span><strong>{profile.name}</strong><small>{profile.is_admin ? 'Администратор' : 'Сотрудник'}</small></span>
@@ -256,7 +288,13 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
           </section>}
           {!canReview && <section className="fields"><p>Для изменения и сохранения документов нужно право верификации.</p></section>}
           {canReview && current?.status === 'processed' && !current.stored && !busy && <section key={current.document_id} className="fields">
-              <div className="section-title"><div><h2>Верификация {current.mode} · {current.mode === 1 ? "Печать" : "Внесение"}</h2><p>Проверьте и дополните данные</p></div><button className="subtle" onClick={() => downloadReview(current)}><Download size={15} /> JSON</button></div>
+              <div className="section-title"><div><h2>{modeTitle(current.mode)}</h2><p>Проверьте и дополните данные</p></div><button className="subtle" onClick={() => downloadReview(current)}><Download size={15} /> JSON</button></div>
+              {current.legacySource && <div className="profile-card">
+                <p role="alert">Отпечатка нет. Сверьте номер, дату и должника с файлом «{source?.name}».</p>
+                <button className="subtle" type="button" onClick={() => setRestore({
+                  document: { ...current, source_sha256: null }, person: { id: current.person_id },
+                })}>Выбрать другой файл</button>
+              </div>}
               {sectionsFor(current).map(section => {
                 const blockFields = section.fields.map(definition =>
                   formField(current.fields, definition));
@@ -269,14 +307,18 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
                         onClick={() => changeDebtorType(type)}>{label}</button>)}
                   </div>}
                 {groupFieldRows(section.fields).map(row => (
-                  <div className="review-row" key={row[0].key}>
+                  <React.Fragment key={row[0].key}>
+                  <div className="review-row">
                     {row.map(definition => {
                       const field = formField(current.fields, definition);
-                      return <Field key={definition.key} field={field} options={definition.options} active={active === field.key}
+                      return <Field key={definition.key} field={field}
+                        options={definition.options} active={active === field.key}
                         onFocus={() => activateField(field.key)} onShowSource={() => showSource(field.key)} onChange={value => updateField(field.key, item => editField(item, value))}
                         onConfirm={() => updateField(field.key, item => ({ ...item, verified: true }))} />;
                     })}
                   </div>
+                  {row.some(f => f.key === 'osp_code') && <OspLookup row={current} setResults={setResults} />}
+                  </React.Fragment>
                 ))}
               </details>;
               })}
@@ -312,8 +354,11 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
           showMarkup={showMarkup} setShowMarkup={setShowMarkup} visible={view === 'review'} />
       </div>
     </main>
+    {restore && <RestoreOriginal document={restore.document} profile={profile}
+      onDeleted={removeReturned} onClose={() => setRestore(null)}
+      onOpen={(scan, file) => openReturned(restore.person, restore.document, scan, file)} />}
     {view === 'reference' && <Reference directFields={profile.direct_fields} />}
-    {view === 'registry' && <Registry onTemplate={rememberTemplate} profile={profile} stageCounts={stageCounts} onEdit={openReturned} />}
+    {view === 'registry' && <Registry deletedId={deletedId} setDeletedId={setDeletedId} onTemplate={rememberTemplate} profile={profile} stageCounts={stageCounts} onEdit={openReturned} />}
     {view === 'admin' && profile.is_admin && <Administration active={profile} onRegistryCleared={removeClearedRecords}
       definitions={definitions} onProfileChanged={onProfileChanged} onSessionEnded={onSessionEnded} />}
   </>;

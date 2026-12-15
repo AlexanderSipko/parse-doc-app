@@ -37,12 +37,16 @@ def letter_context(document):
     return dict(fields=fields, accounts=accounts, document_id=document["id"], filename=document["filename"])
 
 
-def export_letters(document_id=None, expected_template=None):
+def export_letters(document_id=None, expected_template=None, ids=None):
     # One snapshot for the whole archive. Archived documents are excluded by active.
     documents = [
         doc for person in list_people("active") for doc in person["documents"]
         if doc["status"] == "checked" and (document_id is None or doc["id"] == document_id)
     ]
+    if ids is not None:
+        documents = [doc for doc in documents if doc["id"] in ids]
+        if len(documents) != len(ids):
+            raise RegistryConflict("Состав очереди печати изменился. Обновите реестр.")
     if not documents:
         raise RegistryConflict("Нет доступных для печати документов. Обновите реестр.")
     templates = {}

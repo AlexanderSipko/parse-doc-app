@@ -1,70 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Copy, Download, History, Search } from 'lucide-react';
+import { Download, History, Search } from 'lucide-react';
+import { modeTitle } from './verificationModes.js';
 import LetterTemplate from './LetterTemplate.jsx';
-import { selectTemplate, changeBatch, downloadBatch, downloadLetters, exportUrl, readPeople } from './registryApi.js';
+import { selectTemplates, selectTemplate, changeBatch, downloadBatch, downloadLetters, readPeople } from './registryApi.js';
 import StagePresence from './StagePresence.jsx';
 import './registry.css';
 
-const columns = [
-  {
-    id: 'transfer', grant: 'enter', title: 'Внесение в приложение', statuses: ['verified'],
-    hint: 'Перенесите реквизиты в приложение и отметьте внесение.',
-  },
-  {
-    id: 'control', grant: 'check', title: 'Второй контроль', statuses: ['entered', 'returned'],
-    hint: 'Сверьте реквизиты с приложением. Если они совпадают, передайте документ в печать.',
-  },
-  {
-    id: 'letters', grant: 'print', title: 'Печать', statuses: ['checked'],
-    hint: 'В карточке — письмо Word. ZIP включает всю колонку, независимо от поиска и отметок.',
-  },
-  {
-    id: 'history', grant: 'history', title: 'История', statuses: ['printed'],
-    hint: 'Здесь остаются документы с отметкой о печати.',
-  },
-];
-
-const statuses = {
-  verified: 'Ожидает внесения',
-  entered: 'Внесён в приложение',
-  checked: 'Готов к печати',
-  returned: 'На исправлении',
-  printed: 'Напечатано',
-};
-
-const nextActions = {
-  verified: { action: 'enter', grant: 'enter', label: 'Внесено в приложение' },
-  entered: { action: 'check', grant: 'check', label: 'Сверено · передать в печать' },
-  checked: { action: 'print', grant: 'print', label: 'Письмо напечатано' },
-};
-
-const previousActions = {
-  verified: { action: 'back_to_verification', grant: 'enter', label: 'Вернуть на верификацию' },
-  entered: { action: 'back_to_transfer', grant: 'check', label: 'Вернуть во внесение' },
-  checked: { action: 'back_to_control', grant: 'print', label: 'Вернуть на второй контроль' },
-  printed: { action: 'back_to_print', grant: 'print', label: 'Вернуть в печать' },
-};
-
-function ReadOnlyFields({ document, onCopy }) {
-  const fields = [
-    ...document.fields,
-    ...document.accounts.flatMap((account, index) => account.fields
-      .map(field => ({ ...field, key: `account-${index}-${field.key}`, label: `Счёт ${index + 1} · ${field.label}` }))),
-  ].filter(field => field.value);
-
-  return <dl className="registry-values">
-    {fields.map(field => <div key={field.key}>
-      <dt>{field.label}</dt>
-      <dd><span>{field.value}</span>{onCopy && <button type="button" className="subtle"
-        title="Копировать" aria-label={`Копировать: ${field.label}`}
-        onClick={() => onCopy(field.value)}><Copy size={14} /></button>}</dd>
-    </div>)}
-  </dl>;
-}
-
-function valueOf(document, key) {
-  return document.fields.find(field => field.key === key)?.value || '';
-}
+import { columns, nextActions, previousAction, previousActions, valueOf } from './registryWorkflow.js';
+import { DocumentCard, DocumentDialog } from './RegistryDocument.jsx';
 
 function groupPeople(cards) {
   const groups = new Map();
@@ -75,61 +18,18 @@ function groupPeople(cards) {
   return [...groups.values()];
 }
 
-function previousAction(document) {
-  if (document.mode === 1 && document.status === 'checked') {
-    return { ...previousActions.checked, label: 'Вернуть на исправление' };
+export default function Registry({ deletedId, setDeletedId, onTemplate, onEdit, profile, stageCounts }) {
+  const [opened, setOpened] = useState(null);
+  function openCard(id) {
+    setMessage('');
+    setNotice('');
+    setOpened(id);
   }
-  return previousActions[document.status];
-}
 
-function DocumentCard({ templates, onSelectTemplate, person, document, stage, busy, grants, onChange, onEdit, onCopy, onLetter }) {
-  const next = nextActions[document.status];
-  const previous = previousAction(document);
-  const canExport = grants.includes(stage === 'history' ? 'print' : columns.find(column => column.id === stage).grant);
-  const canAdvance = next && grants.includes(next.grant);
-  const canReturn = previous && grants.includes(previous.grant);
-
-  return <details className="registry-document">
-    <summary>
-      <strong>№ {valueOf(document, 'resolution_number') || '—'} · {valueOf(document, 'resolution_date')}</strong>
-      <small>В{document.mode} · {valueOf(document, 'incoming_number') ? 'СЭД № ' + valueOf(document, 'incoming_number') : 'ID ' + document.id.slice(0, 8)} · {valueOf(document, 'enforcement_amount')} ₽</small>
-      {valueOf(document, 'client_full_name') !== person.name && <small>В документе: {valueOf(document, 'client_full_name')}</small>}
-      <span>{document.filename}</span>
-      {document.proceeding_number && <small>ИП {document.proceeding_number}</small>}
-      <small className={document.status === 'checked' ? 'registry-ready' : undefined}>{statuses[document.status]}</small>
-    </summary>
-    {stage === 'letters' && grants.includes('print') &&
-      <LetterTemplate options={templates} value={document.template_key} disabled={busy}
-        onSelect={key => onSelectTemplate(document.id, key)} />}
-    {(stage === 'history' || (stage === 'letters' && !grants.includes('print'))) &&
-      <p>Шаблон · {templates.find(([key]) => key === document.template_key)?.[1] ?? document.template_key}</p>}
-    <div className="registry-actions">
-      {stage === 'letters' && grants.includes('print') &&
-        <button type="button" className="subtle" disabled={busy} onClick={() => onLetter(document.id, document.template_key)}>
-          <Download size={14} /> Выгрузить письмо · Word
-        </button>}
-      {canAdvance && <button type="button" className="primary" disabled={busy}
-        onClick={() => onChange(document, next.action)}>{next.label}<ArrowRight size={14} /></button>}
-      {canReturn && <button type="button" className="subtle" disabled={busy}
-        onClick={() => onChange(document, previous.action)}>{previous.label}</button>}
-      {document.status === 'entered' && grants.includes('check') && <button type="button" className="subtle" disabled={busy}
-        onClick={() => onChange(document, 'return')}>Вернуть на исправление</button>}
-      {document.status === 'returned' && grants.includes(document.mode === 1 ? 'verify1' : 'verify') && <button type="button" className="subtle"
-        onClick={() => onEdit(person, document)}>Открыть для исправления</button>}
-      {canExport && <a className="subtle" href={exportUrl(stage, document.id)}>
-        <Download size={14} /> {stage === 'letters' ? 'Excel для письма' : 'Excel документа'}
-      </a>}
-    </div>
-    <p>{statuses[document.status]}{person.inn ? ` · ИНН ${person.inn}` : ''}</p>
-    {document.status === 'checked' && canAdvance && <p>После фактической печати нажмите «Письмо напечатано».</p>}
-    <ReadOnlyFields document={document} onCopy={grants.includes(columns.find(column => column.id === stage).grant) ? onCopy : null} />
-  </details>;
-}
-
-export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
   const [people, setPeople] = useState([]);
   const [selected, setSelected] = useState([]);
   useEffect(() => setSelected([]), [profile.grants]);
+  const [incoming, setIncoming] = useState('');
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -140,6 +40,17 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const [historyRevision, setHistoryRevision] = useState(0);
+
+  useEffect(() => {
+    if (!deletedId) return;
+    setPeople(items => items.map(person => ({
+      ...person, documents: person.documents.filter(doc => doc.id !== deletedId),
+    })).filter(person => person.documents.length));
+    setSelected(ids => ids.filter(id => id !== deletedId));
+    setNotice('');
+    setMessage('Документ удалён из реестра.');
+    setDeletedId(null);
+  }, [deletedId, setDeletedId]);
 
   useEffect(() => {
     if (!showHistory) return;
@@ -202,6 +113,7 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
     setMessage('');
     try {
       await changeBatch(ids, action);
+      setOpened(null);
       setMessage('Статус изменён. Документов — ' + ids.length);
     } catch (error) {
       setNotice(error.message);
@@ -217,16 +129,20 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
     }
   }
 
-  async function saveTemplate(id, key) {
+  async function saveTemplate(target, key) {
+    const ids = Array.isArray(target) ? target : [target];
+    const title = profile.letter_templates.find(([value]) => value === key)?.[1];
+    if (ids.length > 1 && !window.confirm(`Назначить «${title}» для ${ids.length} документов? Текущие шаблоны будут заменены.`)) return;
     setPending(true);
     setNotice('');
     setMessage('');
     try {
-      await selectTemplate(id, key);
+      if (ids.length === 1) await selectTemplate(ids[0], key);
+      else await selectTemplates(ids, key);
       setPeople(rows => rows.map(person => ({
-        ...person, documents: person.documents.map(doc => doc.id === id ? { ...doc, template_key: key } : doc),
+        ...person, documents: person.documents.map(doc => ids.includes(doc.id) ? { ...doc, template_key: key } : doc),
       })));
-      onTemplate(id, key);
+      ids.forEach(id => onTemplate(id, key));
       setMessage('Шаблон письма сохранён.');
     } catch (error) {
       setNotice(error.message);
@@ -235,12 +151,12 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
     }
   }
 
-  async function exportLetters(id, template) {
+  async function exportLetters(id, template, ids) {
     setPending(true);
     setNotice('');
     setMessage('');
     try {
-      await downloadLetters(id, template);
+      await downloadLetters(id, template, ids);
       setMessage((id ? 'Письмо Word сформировано.' : 'Архив писем сформирован.') + ' Статус не изменён.');
     } catch (error) {
       setNotice(error.message);
@@ -281,19 +197,27 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
     }
   }
 
+  const sed = incoming.trim().toLocaleLowerCase('ru');
   const search = query.trim().toLocaleLowerCase('ru');
   function matchingRows(source) {
     return source.flatMap(person => person.documents.map(document => ({ person, document })))
+      .filter(({ document }) => !sed || String(valueOf(document, 'incoming_number') ?? '').toLocaleLowerCase('ru').includes(sed))
       .filter(({ person, document }) => [person.name, person.inn, document.filename, document.proceeding_number,
         document.id, valueOf(document, 'incoming_number'), valueOf(document, 'resolution_number'), valueOf(document, 'client_full_name')]
         .some(value => String(value ?? '').toLocaleLowerCase('ru').includes(search)));
   }
   const rows = matchingRows(people);
   const historyRows = showHistory ? matchingRows(history) : [];
+  const active = opened && [...rows, ...historyRows].find(item => item.document.id === opened);
   const corrections = rows.filter(({document}) => document.mode === 1 && document.status === 'returned');
   const visibleColumns = showHistory ? columns : columns.filter(column => column.id !== 'history');
 
   return <main className="registry">
+    {active && <DocumentDialog key={opened} {...active} templates={profile.letter_templates}
+      stage={columns.find(col => col.statuses.includes(active.document.status)).id}
+      grants={profile.grants} busy={pending} message={message} notice={notice}
+      onClose={() => setOpened(null)} onSelectTemplate={saveTemplate} onLetter={exportLetters}
+      onCopy={copy} onEdit={onEdit} onChange={(doc, action) => change([doc], action)} />}
     <div className="registry-heading">
       <h1>Реестр документов</h1>
       <div className="registry-actions">
@@ -304,18 +228,25 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
         </button>
       </div>
     </div>
+    <div className="registry-filters">
     <label className="registry-search"><Search size={17} />
       <input aria-label="Поиск по реестру" placeholder="ФИО, организация, ИНН, № постановления, ИП, № СЭД или файл"
         value={query} onChange={event => { setSelected([]); setQuery(event.target.value); }} />
     </label>
+    <label className="registry-search"><Search size={17} />
+      <input type="search" aria-label="Входящий номер в СЭД" placeholder="Входящий № СЭД"
+        value={incoming} onChange={event => { setSelected([]); setIncoming(event.target.value); }} />
+    </label>
+    </div>
     {message && <p role="status" className="registry-message">{message}</p>}
     {notice && <div className="registry-notice" role="alert">
       <span>{notice}</span><button type="button" className="subtle" onClick={() => setNotice('')}>Закрыть</button>
     </div>}
     {corrections.length > 0 && <details className="direct-corrections" open>
-      <summary>Верификация 1 · на исправлении ({corrections.length})</summary>
+      <summary>{modeTitle(1)} · на исправлении ({corrections.length})</summary>
       {corrections.map(({person, document}) => <div key={document.id} className="registry-actions">
-        <strong>{person.name}</strong><span>{document.filename} · № {valueOf(document, 'resolution_number')}</span>
+        <strong>{person.name}</strong>
+        <DocumentCard document={document} onOpen={() => openCard(document.id)} />
         {profile.grants.includes('verify1') && <button className="subtle" disabled={pending}
           onClick={() => onEdit(person, document)}>Открыть для исправления</button>}
       </div>)}
@@ -330,6 +261,8 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
         const documents = cards.map(card => card.document);
         const picked = documents.filter(doc => selected.includes(doc.id));
         const targets = picked.length ? picked : documents;
+        const commonTemplate = targets.every(doc => doc.template_key === targets[0].template_key)
+          ? targets[0]?.template_key : '';
         const status = picked[0]?.status;
         const sameStatus = picked.every(doc => doc.status === status);
         const back = picked.length && picked.every(doc => doc.mode === picked[0].mode)
@@ -345,6 +278,18 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
               <Download size={14} /> {column.id === 'letters' ? 'Excel для писем' : 'Excel'} · {targets.length}
             </button>}
           </div>
+          {column.id === 'letters' && allowed && targets.length > 0 && <>
+            <LetterTemplate options={profile.letter_templates} value={commonTemplate}
+              label={`Тип письма · ${picked.length ? 'выбрано' : 'все видимые'} ${targets.length}`}
+              disabled={pending || !ready || targets.length > 500}
+              onSelect={key => saveTemplate(targets.map(doc => doc.id), key)} />
+            {picked.length > 0 && <button type="button" className="primary" disabled={pending || !ready || picked.length > 500}
+              onClick={() => picked.length === 1
+                ? exportLetters(picked[0].id, picked[0].template_key)
+                : exportLetters(null, null, picked.map(doc => doc.id))}>
+              <Download size={15} /> {picked.length === 1 ? 'Выгрузить письмо · Word' : 'Выбранные письма · ZIP'} · {picked.length}
+            </button>}
+          </>}
           {column.id === 'letters' && profile.grants.includes('print') &&
             <button type="button" className="subtle all-letters" disabled={pending || !ready ||
               !people.some(person => person.documents.some(doc => doc.status === 'checked'))}
@@ -379,9 +324,7 @@ export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
               {documents.map(document => <div className="group-document" key={document.id}>
                 <input type="checkbox" disabled={!allowed || pending || !ready} aria-label={'Выбрать ' + document.filename}
                   checked={allowed && selected.includes(document.id)} onChange={event => toggle([document], event.target.checked)} />
-                <DocumentCard templates={profile.letter_templates} onSelectTemplate={saveTemplate} person={person} document={document} stage={column.id} busy={pending || !ready}
-                  grants={profile.grants} onChange={(doc, action) => change([doc], action)}
-                  onEdit={onEdit} onCopy={copy} onLetter={exportLetters} />
+                <DocumentCard document={document} onOpen={() => openCard(document.id)} />
               </div>)}
             </div>)}
           </div>

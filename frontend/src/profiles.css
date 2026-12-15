@@ -123,3 +123,58 @@
 .registry-clear { border-color: var(--d-color-red-147) }
 .registry-clear button { color: var(--d-color-red-603); background: var(--d-color-red-109); border: 1px solid currentColor; border-radius: 6px; padding: 8px 12px }
 .registry-clear button:hover { background: var(--d-color-red-117) }
+
+.osp-tools {display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:4px 0 8px}
+.osp-tools small {flex:1 1 160px; color:var(--color-text-secondary)}
+.osp-tools a {display:inline-flex; align-items:center; gap:5px}
+.registry-filters {display:grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap:8px}
+@media (max-width:640px) {.registry-filters {grid-template-columns:1fr}}
+
+.osp-picker {width:min(500px,92vw); max-height:80vh; border:1px solid var(--color-border); border-radius:12px; padding:16px; color:var(--color-text); background:var(--color-surface); box-shadow:0 12px 48px #012f4226}
+.osp-picker::backdrop {background:#012f424d}
+.osp-picker-heading {display:flex; align-items:center; justify-content:space-between; margin-bottom:8px}
+.osp-picker .registry-search {padding:10px; font-size:16px}
+.osp-options {overflow:auto; max-height:48vh; margin-block:8px; overscroll-behavior:contain}
+.osp-options button {display:grid; grid-template-columns:auto 1fr; gap:10px; width:100%; height:auto; text-align:left; white-space:normal; padding:11px 6px; border:0; border-bottom:1px solid var(--color-border); background:transparent; color:inherit; font:15px/1.35 Arial,sans-serif; align-items:start; overflow-wrap:anywhere}
+.osp-options button:hover,.osp-options button:focus-visible {background:var(--color-action-soft)}
+.osp-options b {color:var(--d-color-dark-blue-596); font-variant-numeric:tabular-nums}
+.osp-options small {display:block; margin-top:3px; color:var(--color-text-secondary); font-size:13px}
+
+.admin-content {width:min(1160px,100%); margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding-bottom:24px}
+.admin-links,.admin-block h2,.admin-content .registry-clear h2 {display:flex; align-items:center; gap:9px; flex-wrap:wrap}
+.admin-links a {color:var(--color-action-strong); text-decoration:none; padding:7px; font-size:14px}
+.admin-links a:hover {text-decoration:underline}
+.admin-block,.admin-content .registry-clear {background:var(--color-surface); border:1px solid var(--color-border); border-radius:12px; padding:18px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; scroll-margin-top:12px}
+.admin-content h2 {font-size:18px; margin:0; color:var(--color-action-strong)}
+.admin-content p {line-height:1.45; color:var(--color-text-secondary)}
+.admin-content input {accent-color:var(--color-action)}
+.admin-modes {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:12px}
+.admin-modes label {display:flex; gap:10px; align-items:flex-start; border:1px solid var(--color-border-strong); border-radius:9px; padding:14px; cursor:pointer}
+.admin-modes label:has(:checked) {background:var(--color-action-soft); border-color:var(--color-action); color:var(--color-action-strong)}
+.admin-modes small {display:block; color:var(--color-text-secondary); margin-top:5px; line-height:1.45}
+.admin-content .profile-grid {max-height:58vh; overflow:auto; gap:12px}
+.admin-content .profile-grid .profile-card {padding:14px; overflow-wrap:anywhere}
+.admin-content .profile-card>.grant-list {background:var(--color-surface-subtle); padding:10px; font-size:14px; gap:8px; margin:12px 0}
+.admin-content .admin-analytics {border-top:1px solid var(--color-border); padding-top:5px}
+.admin-content .admin-analytics svg {vertical-align:middle}
+.admin-content .profile-table,.admin-content .new-profile {margin-top:10px}
+.admin-content .ocr-settings p, .admin-content .admin-create p {margin:8px 0}
+.admin-content .registry-clear .primary {background:var(--color-action); color:white; border:0}
+.admin-content .registry-clear .primary:hover {background:var(--color-action-strong)}
+.workspace-header-left .workspace-nav select {font:600 13px Arial,sans-serif; padding:6px; border:1px solid var(--color-action-border); color:var(--color-action-strong); background:var(--color-action-soft); border-radius:6px; max-width:100%}
+@media(min-width:1101px) {
+  #root > .workspace-header {grid-template-columns:minmax(0,1fr) auto auto}
+  .workspace-header-left .brand small {display:none}
+}
+@media(max-width:1300px) {
+  .workspace-header-left .brand span {display:none}
+}
+@media(max-width:940px) {
+  #root > .workspace-header {grid-template-columns:minmax(0,1fr) auto}
+  .workspace-header-right {grid-row:3;grid-column:1/-1}
+}
+.admin-content .registry-clear button {justify-self:start; cursor:pointer}
+.admin-content .registry-clear h3 {border-top:1px solid var(--color-border);padding-top:14px;margin:4px 0 0;font-size:16px}
+.restore-delete {margin-top:16px; padding-top:12px; border-top:1px solid var(--color-border)}
+.restore-delete .subtle {color:var(--color-error); border-color:var(--d-color-red-147)}
+.restore-delete .subtle:hover {background:var(--color-invalid)}

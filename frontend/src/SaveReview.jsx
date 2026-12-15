@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { ospCode, ospChange } from './osp.js';
 import { Database } from 'lucide-react';
+import { saveWithIncomingNumber } from './incomingNumber.js';
 import { saveReview } from './registryApi.js';
 import { formField, getFieldMask, sectionsFor } from './reviewSchema.js';
 
@@ -40,15 +42,23 @@ export default function SaveReview({ document, onSaved }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const problems = validationMessages(document);
+  if (document.ospLookup?.code !== ospCode(document) && /^\d{5}$/.test(ospCode(document))) {
+    problems.push('Дождитесь проверки кода ОСП или повторите поиск.');
+  }
 
   async function save() {
     if (pending || problems.length) return;
+    if (document.legacySource && !window.confirm('Вы сверили номер, дату и должника? При сохранении отпечаток выбранного файла будет привязан к этой записи.')) return;
+    const change = ospChange(document);
+    if (change && !window.confirm(change.message)) return;
     setPending(true);
     setMessage('');
     try {
       // Resolve the correct debtor again if a correction changed the type or INN.
-      const saved = await saveReview(document, null);
-      onSaved(saved, document);
+      const result = await saveWithIncomingNumber(document,
+        draft => saveReview(draft, null, change?.revision), message => window.confirm(message));
+      if (result) onSaved(result.saved, result.draft);
+      else setMessage('Сохранение отменено. Проверьте входящий номер СЭД в начале формы.');
     } catch (error) {
       setMessage(error.message);
     } finally {

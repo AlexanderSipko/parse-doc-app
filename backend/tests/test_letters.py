@@ -43,6 +43,21 @@ class LetterTests(unittest.TestCase):
         store.transition_batch(["a", "b", "c"], "check", 3)
         store.transition_document("c", "print", 4)
 
+    def test_batch_templates_and_selection(self):
+        before = store.list_people()
+        with self.assertRaises(store.RegistryConflict):
+            store.choose_templates(["a", "c"], "notice")
+        self.assertEqual(store.list_people(), before)
+        store.choose_templates(["a", "b"], "notice")
+        with ZipFile(BytesIO(export_letters(ids={"b"}))) as archive:
+            self.assertEqual(len(archive.namelist()), 1)
+            text = read_text(archive.read(archive.namelist()[0]))
+            self.assertIn("Тест b", text)
+            self.assertIn("УВЕДОМЛЕНИЕ О СЧЕТАХ", text)
+        self.assertIn("УВЕДОМЛЕНИЕ О СЧЕТАХ", read_text(export_letters("a")))
+        with self.assertRaises(store.RegistryConflict):
+            export_letters(ids={"b", "c"})
+
     def test_downloads_are_read_only(self):
         before = store.list_people()
         text = read_text(export_letters("a"))

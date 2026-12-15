@@ -1,0 +1,13 @@
+.viewer {position:relative}
+.viewer .zoom .lens-toggle {display:flex; width:auto; padding:0 10px; gap:5px; font-size:14px; color:var(--color-action-strong)}
+.viewer .zoom .lens-toggle[aria-pressed=true] {background:var(--color-action-strong);color:white}
+.document-lens {position:absolute; z-index:6; cursor:move; touch-action:none; user-select:none; background:white; outline:2px solid var(--color-action-strong); border-radius:12px; box-shadow:0 6px 24px #012f4244}
+.document-lens canvas {display:block; width:100%;height:100%;border-radius:inherit}
+.lens-controls {display:flex; align-items:center; gap:3px; padding:3px 5px; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); background:var(--color-action-strong); color:white; border-radius:8px 8px 0 0}
+.controls-below .lens-controls {top:100%;bottom:auto;border-radius:0 0 8px 8px}
+.lens-controls button {display:grid;place-items:center;min-width:32px;height:26px;font:600 14px Arial,sans-serif;cursor:pointer;background:transparent;color:inherit;border:0;border-radius:5px}
+.lens-controls button:hover {background:#ffffff33}
+.lens-controls button[aria-pressed=true] {background:white;color:var(--color-action-strong)}
+.lens-resize {position:absolute; bottom:0; right:0; width:26px; height:26px; cursor:nwse-resize; border-radius:0 0 11px 0; background:var(--color-action-strong); clip-path:polygon(100% 0,100% 100%,0 100%)}
+.lens-resize::after {content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 58%,white 59% 62%,transparent 63% 70%,white 71% 74%,transparent 75%)}
+.lens-resize:hover {background:var(--color-action)}

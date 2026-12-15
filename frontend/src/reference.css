@@ -74,3 +74,15 @@
 .reference-table .mode-cell { width: 9rem; text-align: center; vertical-align: middle }
 .reference-table .mode-cell svg { color: var(--color-action-strong); stroke-width: 3 }
 .reference-table .mode-cell span { color: var(--color-text-secondary) }
+
+.reference .info-tabs {display:flex; flex-wrap:wrap; gap:5px; margin:0 0 14px}
+.info-tabs button {font:600 14px Arial,sans-serif; color:var(--color-action-strong); background:var(--color-surface); border:1px solid var(--color-border); border-radius:7px; padding:10px 14px; cursor:pointer}
+.info-tabs button[aria-pressed=true] {background:var(--color-action-strong); color:white}
+.reference-content section {border:1px solid var(--color-border); border-radius:12px; background:var(--color-surface); padding:18px}
+.reference-content section + section {margin-top:12px}
+.reference-content section h2 {color:var(--color-action-strong); font-size:18px}
+.reference-content section p {margin-block:8px; font-size:15px; line-height:1.55}
+.info-routes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:10px;margin:14px 0}
+.info-routes div {background:var(--color-action-soft);color:var(--color-action-strong);padding:14px;border-radius:8px}
+.info-routes div:last-child {background:var(--color-verified)}
+.reference .info-routes p {margin:6px 0 0}

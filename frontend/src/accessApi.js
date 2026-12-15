@@ -32,3 +32,17 @@ export const readOcr = () => request('/ocr');
 export const saveOcr = settings => request('/ocr', 'PUT', settings);
 export const resetOcr = () => request('/ocr/reset', 'POST');
 export const clearRegistry = () => request('/registry/clear', 'POST', { confirm: 'CLEAR_REGISTRY' });
+
+export const readOsp = code => request('/osp/' + encodeURIComponent(code));
+export const ospCsvUrl = API_BASE + '/api/v1/access/osp';
+
+export async function uploadOsp(file) {
+  const body = new FormData();
+  body.append('file', file);
+  const response = await fetch(ospCsvUrl, { method: 'POST', credentials: 'include', body });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || 'Ошибка импорта справочника');
+  return result;
+}
+
+export const searchOsp = (q, offset) => request('/osp/search?' + new URLSearchParams({ q, offset }));

@@ -1,3 +1,7 @@
+import { Database, Download, BookOpen, ClipboardCheck, SlidersHorizontal, Users, ChartColumn } from 'lucide-react';
+import { downloadRegistry } from './registryApi.js';
+import { verificationModes } from './verificationModes.js';
+import OspDirectory from './OspDirectory.jsx';
 import OcrSettings from './OcrSettings.jsx';
 import React, { useEffect, useState } from 'react';
 import { clearRegistry, createProfile, readAnalytics, readProfiles, updateCredentials, updateDisplayName, updateGrants } from './accessApi.js';
@@ -102,27 +106,45 @@ export function Administration({ onRegistryCleared, active, definitions, onProfi
     if (active.id === updated.id) onProfileChanged(updated);
   }
 
+  const visibleProfiles = profiles.filter(profile => [profile.name, profile.login].join(' ')
+    .toLowerCase().includes(search.trim().toLowerCase()));
+
+  function selectMode(grant) {
+    const other = active.grants.filter(key => !verificationModes.some(item => item.grant === key));
+    apply(async () => replaceProfile(await updateGrants(active.id, [...other, grant])));
+  }
+
   return <main className="administration">
+    <div className="admin-content">
     <div className="registry-heading">
       <h1>Настройки администратора</h1>
-      <a className="subtle" href="#operations">Статистика операций</a>
+      <nav className="admin-links" aria-label="Разделы настроек">
+        <a href="#admin-users">Пользователи</a>
+        <a href="#admin-quality">Качество</a>
+        <a href="#admin-directories">Справочники</a>
+        <a href="#admin-registry">Выгрузка и очистка</a>
+      </nav>
     </div>
-    <p>Рабочие права можно выдать по отдельности. Права администратора не зависят от этих галочек.</p>
-    {error && <p role="alert">{error}</p>}
-    <fieldset className="profile-card">
-      <legend>Мой режим верификации</legend>
-      <div className="grant-list">
-        {['Верификация 1 · сразу в печать', 'Верификация 2 · внесение и второй контроль'].map((label, index) =>
-          <label key={label}><input type="radio" name="verification-mode" disabled={pending}
-            checked={active.grants.includes(index === 0 ? 'verify1' : 'verify')}
-            onChange={() => apply(async () => {
-              const other = active.grants.filter(key => !['verify1', 'verify'].includes(key));
-              replaceProfile(await updateGrants(active.id, [...other, index === 0 ? 'verify1' : 'verify']));
-            })} />{label}</label>)}
+    {error && <p className="error" role="alert">{error}</p>}
+    <section className="admin-block" aria-labelledby="admin-mode">
+      <h2 id="admin-mode"><ClipboardCheck size={19} /> Мой режим верификации</h2>
+      <p>Выбор действует только для вашей учётной записи и применяется к новым пакетам.</p>
+      <div className="admin-modes" role="radiogroup" aria-labelledby="admin-mode">
+        {verificationModes.map(({ grant, title, hint }) =>
+          <label key={grant}>
+            <input type="radio" name="verification-mode" disabled={pending}
+              checked={active.grants.includes(grant)} onChange={() => selectMode(grant)} />
+            <span><strong>{title}</strong><small>{hint}</small></span>
+          </label>)}
       </div>
-      <p>Выбор действует только для администратора. В карточке сотрудника отметьте один или оба маршрута.</p>
-    </fieldset>
-    <OcrSettings />
+    </section>
+    <section id="admin-users" className="admin-block">
+      <div className="registry-heading">
+        <h2><Users size={19} /> Пользователи и права <small>{profiles.length}</small></h2>
+        <label className="registry-search"><input type="search" placeholder="Имя или логин" aria-label="Поиск сотрудников"
+          value={search} onChange={event => setSearch(event.target.value)} /></label>
+      </div>
+      <p>Сотруднику можно назначить оба маршрута. Изменения прав сохраняются сразу.</p>
     <details className="admin-create">
     <summary>Добавить сотрудника</summary>
     <form className="profile-card new-profile" onSubmit={event => {
@@ -159,14 +181,9 @@ export function Administration({ onRegistryCleared, active, definitions, onProfi
       <button className="primary" disabled={pending || !name.trim()}>Создать пользователя</button>
     </form>
     </details>
-    <div className="registry-heading">
-      <h2>Сотрудники · {profiles.length}</h2>
-      <label className="registry-search"><input type="search" placeholder="Имя или логин" aria-label="Поиск сотрудников"
-        value={search} onChange={event => setSearch(event.target.value)} /></label>
-    </div>
+    {!visibleProfiles.length && search && <p role="status">Пользователи не найдены</p>}
     <div className="profile-grid">
-      {profiles.filter(profile => [profile.name, profile.login].join(' ').toLowerCase()
-        .includes(search.trim().toLowerCase())).map(profile => <section className="profile-card" key={profile.id}>
+      {visibleProfiles.map(profile => <section className="profile-card" key={profile.id}>
         <h3>{profile.name}{profile.is_admin && ' · администратор'}</h3>
         <p>{profile.login || 'Логин не назначен'}</p>
         <GrantCheckboxes definitions={profile.is_admin
@@ -187,11 +204,10 @@ export function Administration({ onRegistryCleared, active, definitions, onProfi
         </details>
       </section>)}
     </div>
-    <div className="registry-heading">
-      <h2 id="operations">Выполненные операции</h2>
+    <details className="admin-analytics">
+      <summary><ChartColumn size={16} /> Статистика операций</summary>
       <button type="button" className="subtle" disabled={pending}
         onClick={() => apply(async () => setRows(await readAnalytics()))}>Обновить статистику</button>
-    </div>
     <div className="profile-table">
       <table>
         <thead><tr><th>Пользователь</th><th>Верификация</th><th>Внесение</th><th>Сверка</th><th>Печать</th></tr></thead>
@@ -201,11 +217,27 @@ export function Administration({ onRegistryCleared, active, definitions, onProfi
         </tr>)}</tbody>
       </table>
     </div>
-    <section className="profile-card registry-clear">
+    </details>
+    </section>
+    <section id="admin-quality" className="admin-block">
+      <h2><SlidersHorizontal size={19} /> Качество распознавания</h2>
+      <OcrSettings />
+    </section>
+    <section id="admin-directories" className="admin-block">
+      <h2><BookOpen size={19} /> Справочники</h2>
+      <OspDirectory />
+    </section>
+    <section className="registry-clear" id="admin-registry">
+      <h2><Database size={19} /> Обслуживание реестра</h2>
+      <p>Excel включает оба маршрута, историю, счета, операции и сравнение распознанных и проверенных полей.</p>
+      <button type="button" className="primary" disabled={pending} onClick={() => apply(downloadRegistry)}>
+        <Download size={16} /> Выгрузить весь реестр · Excel
+      </button>
       <h3>Очистка базы реестра</h3>
-      <p>Удаляет документы, карточки должников, историю и статистику для всех сотрудников. Учётные записи, права и настройки распознавания сохраняются.</p>
+      <p>Удаляет документы, карточки должников, историю и статистику для всех сотрудников. Учётные записи, права, справочник ОСП и настройки распознавания сохраняются.</p>
       <button type="button" disabled={pending} onClick={confirmClear}>Очистить базу реестра</button>
       {clearMessage && <p role="status">{clearMessage}</p>}
     </section>
+    </div>
   </main>;
 }

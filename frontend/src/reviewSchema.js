@@ -8,13 +8,14 @@ export function configureSubjects(subjects) {
 
 export const reviewSections = [
   { title: 'Постановление и исполнительное производство', fields: [
-    { key: 'incoming_number', label: 'Входящий номер в СЭД', directOnly: true },
+    { key: 'incoming_number', label: 'Входящий номер в СЭД' },
     { key: 'resolution_date', row: 'resolution', label: 'Дата постановления', type: 'date', legacyKey: 'date' },
     { key: 'resolution_number', row: 'resolution', label: 'Номер постановления', legacyKey: 'document_number' },
     { key: 'proceeding_number', row: 'proceeding', label: 'Номер ИП / СД' },
     { key: 'proceeding_date', row: 'proceeding', label: 'Дата ИП / СД', type: 'date' },
+    { key: 'osp_code', label: 'Код по ВКСП', mask: 'osp' },
     { key: 'osp_name', label: 'Наименование ОСП' },
-    { key: 'osp_address', label: 'Адрес ОСП', directOnly: true },
+    { key: 'osp_address', label: 'Адрес ОСП' },
   ] },
   { title: 'Стороны', fields: [
     { key: 'client_full_name', label: 'ФИО или наименование должника', legacyKey: 'debtor' },
@@ -85,6 +86,14 @@ export function prepareField(definition, extracted) {
 }
 
 // Symbol properties survive React state spreads but stay out of JSON downloads.
+const recognitionKey = Symbol('recognition');
+export function recognitionSnapshot(row) {
+  const snapshot = row[recognitionKey];
+  if (!snapshot) return undefined;
+  const fields = Object.fromEntries(row.fields.map(({ key }) => [key, snapshot.fields[key] ?? null]));
+  return { fields, accounts: snapshot.accounts };
+}
+
 const alternateField = Symbol('alternateDebtorField');
 
 function identityField(type) {
@@ -141,7 +150,7 @@ export function prepareReview(result) {
   const other = debtor_type === 'company' ? 'person' : 'company';
   const alternate = debtor_type && sectionsFor({ ...result, debtor_type: other })
     .flatMap(section => section.fields).find(field => field.key === identityField(other));
-  return {
+  const prepared = {
     ...result, debtor_type,
     [alternateField]: alternate && prepareField(alternate, extracted.get(alternate.key)),
     fields: sectionsFor({ ...result, debtor_type }).flatMap(section => section.fields.map(definition => {
@@ -154,6 +163,15 @@ export function prepareReview(result) {
       fields: prepareAccount(account.fields),
     })),
   };
+  // Capture the first form values before directory substitution or manual edits.
+  if (!result.person_id) {
+    const initial = [...prepared.fields, prepared[alternateField]].filter(Boolean);
+    prepared[recognitionKey] = {
+      fields: Object.fromEntries(initial.map(field => [field.key, field.extracted_value ?? null])),
+      accounts: prepared.accounts.map(account => account.fields[0]?.value).filter(Boolean),
+    };
+  }
+  return prepared;
 }
 
 export function formField(fields, definition) {
@@ -165,6 +183,7 @@ const numeric = (format, description, pattern) => ({
 });
 
 const masks = {
+  osp: numeric('00000', '5 цифр', /^[0-9]{5}$/),
   account: numeric('20 цифр', 'Номер счёта из 20 цифр', /^\d{20}$/),
   bik: numeric('9 цифр', 'БИК из 9 цифр', /^\d{9}$/),
   companyInn: numeric('10 цифр', 'ИНН организации из 10 цифр', /^\d{10}$/),

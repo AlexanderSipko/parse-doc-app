@@ -13,7 +13,7 @@ test('The claimant is separate from the payment recipient', () => {
   assert.equal(result.fields.find(f => f.key === 'recipient_name').value, null);
 });
 
-test('24 required fields including one debtor identifier and repeating accounts', () => {
+test('27 required fields including one debtor identifier and repeating accounts', () => {
   const result = prepareReview({
     status: 'processed',
     fields: ['birth_year', 'resolution_title'].map(key => ({key, value: 'old'})),
@@ -21,7 +21,7 @@ test('24 required fields including one debtor identifier and repeating accounts'
       fields: [{key: 'account_number', value}, {key: 'amount', value: '100.00'}],
     })),
   });
-  assert.equal(result.fields.length, 24);
+  assert.equal(result.fields.length, 27);
   assert.ok(result.fields.every(field => !field.value));
   assert.deepEqual(result.accounts.map(a => a.fields.map(f => f.key)), [['account_number'], ['account_number']]);
 });
@@ -61,8 +61,8 @@ test('Direct company form places mandatory 10-digit INN after the name', () => {
   assert.equal(editField(inn, '').verified, false);
 });
 
-test('Short form has only routing, debtor and debt fields, full form keeps its original scope', () => {
-  const direct_fields = ['incoming_number', 'osp_name', 'osp_address', 'resolution_number',
+test('Short form has only routing, debtor and debt fields, both forms start with the incoming number', () => {
+  const direct_fields = ['incoming_number', 'osp_code', 'osp_name', 'osp_address', 'resolution_number',
     'resolution_date', 'proceeding_number', 'proceeding_date', 'client_full_name', 'client_inn', 'enforcement_amount'];
   const fields = [{key: 'debtor', value: 'Иванов Иван Иванович'}, {key: 'amount', value: '30 руб.'}];
   const result = prepareReview({status: 'processed', mode: 1, direct_fields, fields, accounts: []});
@@ -76,7 +76,13 @@ test('Short form has only routing, debtor and debt fields, full form keeps its o
   assert.ok(company.fields.some(f => f.key === 'client_inn'));
   assert.ok(!company.fields.some(f => f.key === 'birth_date'));
   assert.equal(result.fields.find(f => f.key === 'enforcement_amount').label, 'Сумма долга');
-  assert.ok(prepare(fields).fields.every(f => !['incoming_number', 'osp_address'].includes(f.key)));
+  for (const row of [result, full]) {
+    assert.equal(row.fields[0].key, 'incoming_number');
+    assert.ok(row.fields.some(f => f.key === 'osp_address'));
+    const code = row.fields.find(f => f.key === 'osp_code');
+    assert.ok(editField(code, '01234').verified);
+    assert.ok(!editField(code, '1234').verified);
+  }
 });
 
 test('Direct debtor switch keeps edits and OCR regions, exports only the active field', () => {
@@ -107,4 +113,85 @@ test('SD date is optional until the number changes to IP, in either route', () =
       }
     }
   }
+});
+
+test('Directory preserves OCR regions and ignores a late response for another code', async () => {
+  const { applyOsp } = await import('../src/osp.js');
+  const original = prepare([
+    {key: 'osp_code', value: '01234'},
+    {key: 'osp_name', value: 'Из скана', regions: [{page: 2}]},
+    {key: 'document_number', value: '01/02/03'},
+  ]);
+  const entry = { code: '01234', name: 'Из справочника', address: 'Адрес', revision: 1 };
+  const known = applyOsp(original, entry.code, entry);
+  const name = known.fields.find(f => f.key === 'osp_name');
+  assert.equal(name.value, entry.name);
+  assert.equal(name.verified, false);
+  assert.equal(name.regions[0].page, 2);
+  assert.equal(known.fields.find(f => f.key === 'resolution_number').value, '01/02/03');
+  const changed = updateReviewField(known, 'osp_code', f => editField(f, '12345'));
+  assert.equal(applyOsp(changed, '01234', entry), changed);
+  const unknown = applyOsp(changed, '12345', null);
+  assert.equal(unknown.fields.find(f => f.key === 'osp_name').value, 'Из скана');
+});
+
+test('Manual directory selection fills three fields and preserves the source', async () => {
+  const { chooseOsp } = await import('../src/osp.js');
+  const row = prepare([{key: 'osp_code', value: '00001', regions: [{page: 1}]}]);
+  const entry = { code: '00002', name: 'ОСП', address: 'Адрес' };
+  const selected = chooseOsp(row, entry);
+  for (const [key, value] of Object.entries(entry)) {
+    const field = selected.fields.find(item => item.key === 'osp_' + key);
+    assert.equal(field.value, value);
+    assert.equal(field.verified, false);
+  }
+  assert.equal(selected.fields.find(f => f.key === 'osp_code').regions[0].page, 1);
+});
+
+test('Directory changes compare both versions and use the selected revision', async () => {
+  const { chooseOsp, ospChange } = await import('../src/osp.js');
+  const row = chooseOsp(prepare([]), {code: '01234', name: 'ОСП', address: 'Старый адрес', revision: 3});
+  assert.equal(ospChange(row), null);
+  const updated = updateReviewField(row, 'osp_address', field => editField(field, 'Новый адрес'));
+  const change = ospChange(updated);
+  assert.equal(change.revision, 3);
+  assert.match(change.message, /Старый адрес[\s\S]*Новый адрес/);
+  assert.equal(ospChange(updateReviewField(updated, 'osp_code', f => editField(f, '01235'))), null);
+});
+
+test('Return keeps saved data and uses the original only for pages and matching regions', async () => {
+  const { restoreReview } = await import('../src/restoreReview.js');
+  const { applyOsp } = await import('../src/osp.js');
+  const field = (key, value, page) => ({key, value, verified:true, regions:page ? [{page}] : []});
+  const account = (value, page) => ({fields:[field('account_number',value,page)]});
+  const doc = {id:'old', mode:2, fields:[field('resolution_number','saved'),field('osp_code','01234'),
+    field('osp_address','Сохранённый адрес')],accounts:[account('2'),account('1'),account('3')]};
+  const scan = prepareReview({status:'processed',source_sha256:'a'.repeat(64),pages:[{},{}],
+    fields:[field('document_number','OCR',1)],accounts:[account('1',1),account('2',2)]});
+  const draft = restoreReview(doc, 7, [], scan);
+  assert.equal(draft.document_id, 'old');
+  assert.equal(draft.legacySource, true);
+  assert.equal(draft.pages.length, 2);
+  const number = draft.fields.find(f => f.key === 'resolution_number');
+  assert.equal(number.value, 'saved');
+  assert.equal(number.extracted_value, 'OCR');
+  assert.equal(number.regions[0].page, 1);
+  assert.deepEqual(draft.accounts.map(a=>a.fields[0].regions[0]?.page), [2,1,undefined]);
+  const checked = applyOsp(draft,'01234',{code:'01234',address:'Другой адрес'});
+  assert.equal(checked.fields.find(f=>f.key==='osp_address').value,'Сохранённый адрес');
+});
+
+test('First recognition values survive directory, manual edits and deleted accounts', async () => {
+  const { recognitionSnapshot } = await import('../src/reviewSchema.js');
+  const { chooseOsp } = await import('../src/osp.js');
+  const row = prepareReview({status: 'processed',
+    fields: [{key:'osp_name', value:'Первый'}, {key:'document_number', value:'123'}],
+    accounts: [{fields:[{key:'account_number',value:'001'}]}]});
+  const edited = updateReviewField(chooseOsp(row,{code:'01234',name:'Другой',address:'Адрес'}),
+    'resolution_number', f => editField(f, '456'));
+  const original = recognitionSnapshot({...edited,accounts:[]});
+  assert.equal(original.fields.osp_name, 'Первый');
+  assert.equal(original.fields.resolution_number, '123');
+  assert.deepEqual(original.accounts, ['001']);
+  assert.ok(!('client_inn' in original.fields));
 });

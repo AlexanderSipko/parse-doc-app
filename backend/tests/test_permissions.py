@@ -82,7 +82,7 @@ class PermissionsTests(unittest.TestCase):
         values = dict.fromkeys(api.DIRECT_FIELDS, "Пример")
         values.update(dict.fromkeys(DATE_FIELDS, "2025-01-15"))
         values.update(enforcement_amount="100.00", client_inn="0123456789", client_full_name="ООО «Пример»",
-                      incoming_number="001-СЭД/23", osp_address="ул. Примерная, 42")
+                      osp_code="01234", incoming_number="001-СЭД/23", osp_address="ул. Примерная, 42")
         submission = self.submission(1)
         submission.fields = [api.ReviewField(key=k, label=k, value=v, verified=True)
                              for k, v in values.items()]
@@ -135,7 +135,7 @@ class PermissionsTests(unittest.TestCase):
             submission.debtor_type = "person"
             submission.document_id = f"person-{mode}"
             values = dict.fromkeys(keys, "Пример")
-            values.update(resolution_date="2025-01-15", proceeding_date="2025-01-12",
+            values.update(incoming_number=f"СЭД-{mode}", osp_code="01234", resolution_date="2025-01-15", proceeding_date="2025-01-12",
                           client_full_name="Иванов Иван Иванович", enforcement_amount="100.00",
                           birth_date="1980-02-30")
             if mode == 2:
@@ -201,3 +201,152 @@ class PermissionsTests(unittest.TestCase):
                 self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
         self.assertEqual(access.read_ocr(self.admin).profile, "enhanced")
         self.assertEqual(access.presence(self.session)["profile"]["grants"], ["verify1"])
+
+    def test_osp_csv_and_concurrent_correction(self):
+        from io import BytesIO
+        from fastapi import UploadFile
+        from app.osp_directory import DirectoryConflict
+
+        def upload(rows):
+            text = "osp_code;osp_name;osp_address\n" + rows
+            return UploadFile(file=BytesIO(text.encode("utf-8-sig")))
+
+        self.denied(access.export_osp)
+        self.denied(access.import_osp, upload(""))
+        csv = upload("01234;Первый ОСП;ул. Тестовая,1\n05678;Другой ОСП;Адрес")
+        self.assertEqual(access.import_osp(csv, self.admin)["added"], 2)
+        exported = access.export_osp(self.admin).body
+        self.assertIn("01234;Первый ОСП;ул. Тестовая, 1", exported.decode("utf-8-sig"))
+        self.assertEqual(access.import_osp(UploadFile(file=BytesIO(exported)), self.admin)["unchanged"], 2)
+        for bad in ["1234;ОСП;А", "01234;ОСП;Б", "11111;=1;В"]:
+            with self.assertRaises(HTTPException):
+                access.import_osp(upload("01234;Замена;А\n" + bad), self.admin)
+        self.assertEqual(access.export_osp(self.admin).body, exported)
+        fields = [dict(key=k, value=v) for k, v in dict(
+            osp_code="01234", osp_name="Первый ОСП", osp_address="Новый адрес",
+            client_full_name="Тест").items()]
+        with self.assertRaises(DirectoryConflict):
+            store.save_document("doc", "test.pdf", fields, [])
+        self.assertFalse(store.list_people())
+        store.save_document("doc", "test.pdf", fields, [], osp_revision=1)
+        self.assertEqual(access.read_osp("01234", self.session)["entry"]["revision"], 2)
+        self.assertEqual(access.import_osp(upload("01234;ОСП;Адрес"), self.admin)["updated"], 1)
+        with self.assertRaises(DirectoryConflict):
+            store.save_document("other", "test.pdf", fields, [], osp_revision=2)
+        self.assertIsNotNone(access.read_osp("05678", self.session)["entry"])
+
+    def test_staff_search_by_code_or_name(self):
+        from io import BytesIO
+        from fastapi import UploadFile
+        rows = [f"{i:05d};Северный ОСП № {i};Адрес" for i in range(22)]
+        data = "osp_code;osp_name;osp_address\n" + "\n".join(rows)
+        access.import_osp(UploadFile(file=BytesIO(data.encode())), self.admin)
+        with self.assertRaises(HTTPException):
+            access.search_osp("Север")
+        page = access.search_osp("СЕВЕР", 0, self.session)
+        self.assertEqual(len(page["items"]), 20)
+        self.assertTrue(page["more"])
+        self.assertEqual(len(access.search_osp("север", 20, self.session)["items"]), 2)
+        self.assertEqual(access.search_osp("0021", 0, self.session)["items"][0]["code"], "00021")
+        self.assertFalse(access.search_osp("южный", 0, self.session)["items"])
+
+    def test_return_preserves_source_digest(self):
+        layouts = {"1": {"rotation": 90, "split": "vertical"}}
+        store.save_document("scan", "test.pdf", [], [], mode=1, source_sha256="a"*64, layouts=layouts)
+        store.transition_document("scan", "back_to_control", 1)
+        for digest in (None, "b"*64):
+            with self.assertRaises(store.RegistryConflict):
+                store.save_document("scan", "test.pdf", [], [], mode=1, source_sha256=digest)
+        doc = store.list_people("active")[0]["documents"][0]
+        self.assertEqual(doc["source_sha256"], "a"*64)
+        self.assertEqual(doc["layouts"], layouts)
+        self.assertEqual(doc["status"], "returned")
+        saved = store.save_document("scan", "test.pdf", [], [], mode=1, source_sha256="a"*64, layouts=layouts)
+        self.assertEqual(saved["id"], "scan")
+
+    def test_incoming_numbers_include_history_and_old_records(self):
+        from app.incoming_numbers import DuplicateIncomingNumber
+
+        def save(key, number, mode=1):
+            fields = [dict(key="incoming_number", value=number)]
+            return store.save_document(key, "test.pdf", fields, [], mode=mode)
+
+        save("a", " ВХ-123 ")
+        store.transition_document("a", "print", 1)
+        # Simulate the first save after upgrading an existing database.
+        with store.connection() as db:
+            db.execute("DROP TABLE incoming_numbers")
+        with self.assertRaises(DuplicateIncomingNumber) as duplicate:
+            save("b", "вх-123", 2)
+        self.assertEqual(duplicate.exception.suggestion, "вх-123-001")
+        save("b", "ВХ-123-001", 2)
+        for number in ("ВХ-123", "ВХ-123-001"):
+            with self.assertRaises(DuplicateIncomingNumber) as duplicate:
+                save("c", number)
+            self.assertEqual(duplicate.exception.suggestion, "ВХ-123-002")
+        save("c", "ВХ-123-002")
+        store.transition_document("c", "back_to_control", 1)
+        self.assertEqual(save("c", "ВХ-123-002")["status"], "checked")
+        store.transition_document("c", "back_to_control", 1)
+        save("c", "ВХ-124")
+        save("d", "ВХ-123-002")
+
+    def test_admin_export_includes_history_and_first_recognition(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        self.grant("verify", "verify1", "check", "enter", "print")
+        self.denied(access.export_registry)
+        fields = [dict(key="incoming_number", label="СЭД", value="001"),
+                  dict(key="osp_name", label="ОСП", value="Проверено")]
+        original = dict(fields={"osp_name": "=ошибка"}, accounts=["111", "222"])
+        accounts = [{"fields": [dict(key="account_number", value="222")]}]
+        store.save_document("first", "a.pdf", fields, accounts, actor_id=self.uid, mode=1, recognition=original)
+        store.transition_document("first", "back_to_control", self.uid)
+        store.save_document("first", "a.pdf", fields, accounts, actor_id=self.uid, mode=1,
+                            recognition=dict(fields={}, accounts=[]))
+        store.transition_document("first", "print", self.uid)
+        store.save_document("legacy", "b.pdf", fields[1:], [], mode=2)
+        report = load_workbook(BytesIO(access.export_registry(self.admin).body))
+        self.assertEqual(report.sheetnames, ["Документы", "Счета", "Сверка полей", "Операции"])
+        self.assertEqual(report["Документы"].max_row, 3)
+        self.assertEqual(report["Счета"]["C2"].value, "222")
+        self.assertEqual(report["Операции"].max_row, 5)
+        cells = list(report["Сверка полей"].iter_rows(min_row=2))
+        self.assertEqual({line[-1].value for line in cells},
+                         {"Исправлено", "Совпадает", "Удалено", "Ручной ввод", "Нет исходных данных"})
+        line = next(line for line in cells if line[-1].value == "Исправлено")
+        self.assertEqual(line[5].data_type, "s")
+        self.assertEqual((line[5].value, line[6].value), ("=ошибка", "Проверено"))
+
+    def test_delete_only_returned_document_of_permitted_route(self):
+        def create(key, mode, number):
+            fields = [
+                {"key": "incoming_number", "value": number},
+                {"key": "client_inn", "value": "0123456789"},
+                {"key": "client_full_name", "value": "Тест"},
+            ]
+            return store.save_document(key, "test.pdf", fields, [], mode=mode, actor_id=self.uid)
+
+        one = create("first", 1, "001")
+        two = create("second", 2, "002")
+        self.assertEqual(one["person_id"], two["person_id"])
+        self.grant("verify1")
+        with self.assertRaises(HTTPException) as conflict:
+            api.remove_returned("first", 1, self.session)
+        self.assertEqual(conflict.exception.status_code, 409)
+        store.transition_document("first", "back_to_control", self.uid)
+        store.transition_document("second", "back_to_verification", self.uid)
+        self.denied(api.remove_returned, "second", 2)
+        with self.assertRaises(HTTPException):
+            api.remove_returned("second", 1, self.session)
+        self.assertEqual(api.remove_returned("first", 1, self.session), {"id": "first"})
+        docs = store.list_people()[0]["documents"]
+        self.assertEqual([doc["id"] for doc in docs], ["second"])
+        with self.assertRaises(store.RegistryConflict):
+            store.save_document("first", "test.pdf", [], [], mode=1, correction=True)
+        self.grant("verify")
+        api.remove_returned("second", 2, self.session)
+        self.assertEqual(store.list_people(), [])
+        with store.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM workflow_events").fetchone()[0], 0)
+        create("replacement", 1, "001")

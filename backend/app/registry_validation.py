@@ -6,6 +6,7 @@ from datetime import date
 
 # Required keys from the verification form. Account numbers are checked separately.
 REQUIRED_FIELDS = (
+    "incoming_number", "osp_code", "osp_address",
     "resolution_date", "resolution_number", "proceeding_number", "proceeding_date",
     "osp_name", "client_full_name", "claimant", "enforcement_subject",
     "enforcement_amount", "remaining_amount", "principal_debt", "enforcement_fee",
@@ -17,7 +18,7 @@ REQUIRED_FIELDS = (
 
 DEBTOR_FIELDS = ("birth_date", "client_inn")
 DIRECT_FIELDS = (
-    "incoming_number", "osp_name", "osp_address", "resolution_number", "resolution_date",
+    "incoming_number", "osp_code", "osp_name", "osp_address", "resolution_number", "resolution_date",
     "proceeding_number", "proceeding_date", "client_full_name", "enforcement_amount",
 )
 
@@ -53,6 +54,7 @@ def invalid_mask_keys(values: dict[str, str]) -> list[str]:
 
 # Format checks only. Keep identifiers as strings to retain leading zeros.
 IDENTIFIERS = {
+    "osp_code": r"[0-9]{5}",
     "client_inn": r"[0-9]{10}",
     "bank_bik": r"[0-9]{9}",
     "recipient_bank_account": r"[0-9]{20}",
@@ -76,6 +78,8 @@ def valid_account(fields):
 def process_payload(payload):
     """Project older snapshots onto the current form without rewriting the database."""
     return {
+        "source_sha256": payload.get("source_sha256"),
+        "layouts": payload.get("layouts", {}),
         "mode": payload.get("mode", 2),
         "debtor_type": payload.get("debtor_type"),
         "fields": [item for item in payload["fields"] if item["key"] in REQUIRED_FIELDS + DIRECT_FIELDS + DEBTOR_FIELDS],

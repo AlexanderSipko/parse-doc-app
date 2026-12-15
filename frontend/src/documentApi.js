@@ -1,8 +1,9 @@
 import { API_BASE } from './config.js';
 import { prepareReview } from './reviewSchema.js';
 
-export async function recognizeDocuments(files, profile, layouts = {}) {
+export async function recognizeDocuments(files, profile, layouts = {}, expectedHash) {
   const body = new FormData();
+  if (expectedHash) body.append('expected_sha256', expectedHash);
   body.append('mode', String(profile.mode));
   body.append('layout', JSON.stringify(layouts));
   for (const file of files) body.append('files', file);

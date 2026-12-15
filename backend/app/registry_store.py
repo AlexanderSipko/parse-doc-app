@@ -8,7 +8,12 @@ from .config import REGISTRY_DB
 from .letter_catalog import CATALOG, DEFAULT_TEMPLATE
 from .registry_validation import process_payload
 
+from . import incoming_numbers, osp_directory
+
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS osp_directory (
+    code TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, revision INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ocr_settings (id INTEGER PRIMARY KEY CHECK(id=1), settings TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS people (
     id INTEGER PRIMARY KEY,
@@ -75,7 +80,11 @@ def field_value(fields, key):
     return next((str(item.get("value") or "").strip() for item in fields if item["key"] == key), "")
 
 
-def save_document(document_id, filename, fields, accounts, person_id=None, actor_id=None, mode=2, debtor_type=None):
+def save_document(document_id, filename, fields, accounts, person_id=None, actor_id=None, mode=2, debtor_type=None, osp_revision=None,
+                  source_sha256=None, layouts=None, recognition=None, correction=False):
+    incoming = field_value(fields, "incoming_number")
+    if incoming:
+        fields = [dict(item, value=incoming) if item["key"] == "incoming_number" else item for item in fields]
     name = field_value(fields, "client_full_name")
     inn = field_value(fields, "client_inn")
     proceeding = field_value(fields, "proceeding_number")
@@ -83,13 +92,24 @@ def save_document(document_id, filename, fields, accounts, person_id=None, actor
     snapshot = {"fields": fields, "accounts": accounts, "mode": mode}
     if debtor_type:
         snapshot["debtor_type"] = debtor_type
-    payload = json.dumps(snapshot, ensure_ascii=False)
+    if source_sha256:
+        snapshot.update(source_sha256=source_sha256, layouts=layouts or {})
 
     with connection() as db:
         # Serialize identity assignment and status updates across requests.
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
-        if existing and mode != json.loads(existing["payload"]).get("mode", 2):
+        if correction and not existing:
+            raise RegistryConflict("Документ удалён. Обновите реестр.")
+        previous = json.loads(existing["payload"]) if existing else {}
+        # Reopening a scan must never replace the first recognition result.
+        original = previous.get("recognition") if existing else recognition
+        if original is not None:
+            snapshot["recognition"] = original
+        payload = json.dumps(snapshot, ensure_ascii=False)
+        if previous.get("source_sha256") and previous["source_sha256"] != source_sha256:
+            raise RegistryConflict("Для исправления нужен исходный файл документа.")
+        if existing and mode != previous.get("mode", 2):
             raise RegistryConflict("Маршрут сохранённого документа нельзя изменить.")
         if existing and existing["status"] != "returned":
             current = (existing["filename"], existing["proceeding_number"], existing["payload"])
@@ -98,6 +118,13 @@ def save_document(document_id, filename, fields, accounts, person_id=None, actor
             ):
                 raise RegistryConflict("Документ уже сохранён. Для исправления верните его со второй проверки.")
             return {"id": document_id, "person_id": existing["person_id"], "status": existing["status"]}
+
+        if incoming:
+            incoming_numbers.check(db, document_id, incoming)
+
+        if field_value(fields, "osp_code"):
+            values = osp_directory.normalize(*(field_value(fields, k) for k in osp_directory.COLUMNS))
+            osp_directory.put(db, values, confirmed_revision=osp_revision)
 
         if person_id is not None:
             person = db.execute("SELECT * FROM people WHERE id = ?", (person_id,)).fetchone()
@@ -136,10 +163,32 @@ def save_document(document_id, filename, fields, accounts, person_id=None, actor
                 proceeding_number = excluded.proceeding_number, status = excluded.status,
                 payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
         """, (document_id, person_id, filename, proceeding, status, payload))
+        if incoming:
+            incoming_numbers.record(db, document_id, incoming)
         if status == "checked":
             _ensure_template(db, document_id)
         _record_event(db, actor_id, document_id, "verify")
         return {"id": document_id, "person_id": person_id, "status": status}
+
+
+def delete_returned(document_id, mode):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""
+            SELECT person_id, payload FROM documents
+            WHERE id=? AND status='returned'
+              AND NOT EXISTS (SELECT 1 FROM printed_documents WHERE document_id=documents.id)
+        """, (document_id,)).fetchone()
+        if not row or json.loads(row["payload"]).get("mode", 2) != mode:
+            raise RegistryConflict("Документ недоступен для удаления. Обновите реестр.")
+        # Templates and incoming numbers cascade. Other documents may share this debtor.
+        db.execute("DELETE FROM workflow_events WHERE document_id=?", (document_id,))
+        db.execute("DELETE FROM documents WHERE id=?", (document_id,))
+        db.execute("""
+            DELETE FROM people WHERE id=?
+              AND NOT EXISTS (SELECT 1 FROM documents WHERE person_id=people.id)
+        """, (row["person_id"],))
+    return {"id": document_id}
 
 
 def _ensure_template(db, document_id):
@@ -147,17 +196,23 @@ def _ensure_template(db, document_id):
 
 
 def choose_template(document_id, key):
+    return choose_templates([document_id], key)
+
+
+def choose_templates(document_ids, key):
     if key not in CATALOG:
         raise ValueError("Шаблон отсутствует в списке")
     with connection() as db:
-        changed = db.execute("""
-            INSERT INTO document_templates (document_id, template_key)
-            SELECT id, ? FROM documents WHERE id = ? AND status = 'checked'
-              AND NOT EXISTS (SELECT 1 FROM printed_documents WHERE document_id = ?)
-            ON CONFLICT(document_id) DO UPDATE SET template_key=excluded.template_key
-        """, (key, document_id, document_id)).rowcount
-        if not changed:
-            raise RegistryConflict("Документ недоступен для печати. Обновите реестр.")
+        # Roll back the entire selection if any document has left the print queue.
+        for document_id in document_ids:
+            changed = db.execute("""
+                INSERT INTO document_templates (document_id, template_key)
+                SELECT id, ? FROM documents WHERE id = ? AND status = 'checked'
+                  AND NOT EXISTS (SELECT 1 FROM printed_documents WHERE document_id = ?)
+                ON CONFLICT(document_id) DO UPDATE SET template_key=excluded.template_key
+            """, (key, document_id, document_id)).rowcount
+            if not changed:
+                raise RegistryConflict("Документ недоступен для печати. Обновите реестр.")
     return {"template_key": key}
 
 

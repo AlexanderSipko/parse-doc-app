@@ -51,7 +51,7 @@ export function Field({ field, options = [], active, onFocus, onChange, onConfir
 
   const color = field.optional && !hasValue ? 'optional' : invalid || (!hasValue && field.status === 'corrected') ? 'incomplete'
     : verified ? 'verified' : valueOrigin;
-  const confidence = valueOrigin === 'extracted' ? ` · ${Math.round((field.confidence || 0) * 100)}%` : '';
+  const confidence = field.status === 'directory' ? ' · Справочник' : valueOrigin === 'extracted' ? ` · ${Math.round((field.confidence || 0) * 100)}%` : '';
   const feedback = field.type === 'select' && !hasValue && field.extracted_value
     ? 'В тексте: ' + field.extracted_value + '. Выберите значение из списка'
     : !hasValue ? (field.optional ? 'Необязательно' : 'Не заполнено')
@@ -66,7 +66,7 @@ export function Field({ field, options = [], active, onFocus, onChange, onConfir
       : field.type === 'select' ? <SubjectPicker field={field} options={options} onFocus={onFocus} onChange={onChange} />
       : <label onClick={onFocus}>
         <span>{field.label}</span>
-        {field.key === 'osp_name' ? <textarea className="osp-name" rows={4}
+        {['osp_name', 'osp_address'].includes(field.key) ? <textarea className="osp-name" rows={4}
           value={field.value ?? ''} onFocus={onFocus} onChange={event => onChange(event.target.value)} />
           : <input type={field.type === 'date' ? 'date' : 'text'}
           placeholder={mask?.format}

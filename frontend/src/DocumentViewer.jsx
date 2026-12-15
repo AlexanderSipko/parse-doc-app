@@ -1,9 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FileText, ZoomIn, ZoomOut } from 'lucide-react';
+import { FileText, RotateCcw, RotateCw, Search, ZoomIn, ZoomOut } from 'lucide-react';
 import { VIEWER_ZOOM } from './config.js';
+import DocumentLens from './DocumentLens.jsx';
 import PageText from './PageText.jsx';
 
 export default function DocumentViewer({ busy, onCorrect, current, source, active, selection, showMarkup, setShowMarkup, visible }) {
+  const [magnify, setMagnify] = useState(false);
   const [zoom, setZoom] = useState(VIEWER_ZOOM.initial);
   const [preview, setPreview] = useState(null);
   // Preview only the difference from the rotation already applied by OCR.
@@ -113,6 +115,10 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
     <div className="toolbar">
       <div><b>Оригинал документа</b><span>{current?.filename || 'Здесь появится предпросмотр'}</span></div>
       <div className="zoom">
+        <button type="button" className="lens-toggle" aria-pressed={magnify} disabled={!pages.length}
+          title="Локальное увеличение фрагмента" onClick={() => setMagnify(value => !value)}>
+          <Search size={16} /> Лупа
+        </button>
         <button type="button" className="markup-toggle" aria-pressed={showMarkup}
           onClick={() => setShowMarkup(value => !value)}>
           Подсветка: {showMarkup ? 'вкл.' : 'выкл.'}
@@ -135,11 +141,16 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
       onPointerDown={startPan} onPointerMove={movePan} onPointerUp={stopPan}
       onPointerCancel={stopPan} onLostPointerCapture={stopPan}>
       {pages.map(page => <div className="page" key={page.page}>
-        <div className="page-label">Страница {page.page} · {page.source}{current.layouts?.[page.sheet]?.split && current.layouts[page.sheet].split !== 'none' && ' · лист ' + page.sheet + ', часть ' + page.part}</div>
+        <div className="page-tools">
+          <span className="page-label" title={page.source}>Стр. {page.page}
+            {page.sheet !== page.page || page.part > 1 || current.layouts?.[page.sheet]?.split && current.layouts[page.sheet].split !== 'none'
+              ? ' · лист ' + page.sheet + ', часть ' + page.part : ''}
+          </span>
         {onCorrect && page.part === 1 && <SheetControls key={current.document_id + '-' + page.sheet}
           rotation={angle(page)} rotate={value => setAngles(old => ({ ...old, [sheetKey(page)]: value }))}
           sheet={page.sheet} layout={current.layouts?.[page.sheet]} busy={busy} onCorrect={onCorrect} />}
         <PageText key={current.document_id} page={page} />
+        </div>
         <RotatedPage page={page} zoom={zoom} degrees={angle(page) - (current.layouts?.[page.sheet]?.rotation ?? 0)}>
           <img draggable={false} src={page.preview_data || preview} alt="Страница документа" />
           {regions.filter(region => region.page === page.page).map(({ bbox }, index) => (
@@ -151,14 +162,16 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
         </RotatedPage>
       </div>)}
     </div>}
-    <footer><span><i /> Область выбранного поля</span><span>Зажмите левую кнопку мыши и двигайте документ</span></footer>
+    {visible && magnify && pages.length > 0 && <DocumentLens key={current.document_id} viewer={viewerPages}
+      onClose={() => setMagnify(false)} />}
+    <footer><span><i /> Область выбранного поля</span><span>{magnify ? 'Двигайте лупу мышью, меняйте размер за правый нижний угол.' : 'Зажмите левую кнопку мыши и двигайте документ'}</span></footer>
   </section>;
 }
 
 function RotatedPage({ page, zoom, degrees, children }) {
   const sideways = degrees % 180 !== 0;
   const ratio = page.width / page.height;
-  return <div className="page-frame" style={{
+  return <div className="page-frame" data-rotation={degrees} style={{
     width: `${zoom * 100}%`, aspectRatio: sideways ? 1 / ratio : ratio,
   }}>
     <div className="image-wrap" style={{
@@ -171,14 +184,13 @@ function RotatedPage({ page, zoom, degrees, children }) {
 function SheetControls({ sheet, layout, busy, onCorrect, rotation, rotate }) {
   const [split, setSplit] = useState(layout?.split ?? 'none');
   return <div className="sheet-controls">
-    <span>Лист {sheet}</span>
-    <button type="button" disabled={busy} title="Повернуть влево" onClick={() => rotate((rotation + 270) % 360)}>↶ 90°</button>
-    <button type="button" disabled={busy} title="Повернуть вправо" onClick={() => rotate((rotation + 90) % 360)}>↷ 90°</button>
-    <span>Поворот {rotation}°</span>
+    <button type="button" disabled={busy} title="Повернуть влево" aria-label="Повернуть влево на 90°" onClick={() => rotate((rotation + 270) % 360)}><RotateCcw size={15} /></button>
+    <button type="button" disabled={busy} title="Повернуть вправо" aria-label="Повернуть вправо на 90°" onClick={() => rotate((rotation + 90) % 360)}><RotateCw size={15} /></button>
+    <span title="Поворот листа">{rotation}°</span>
     <select aria-label="Страниц на листе после поворота" value={split} disabled={busy} onChange={event => setSplit(event.target.value)}>
-      <option value="none">Одна страница</option>
-      <option value="vertical">Две · слева направо</option>
-      <option value="horizontal">Две · сверху вниз</option>
+      <option value="none">1 страница</option>
+      <option value="vertical">2 рядом</option>
+      <option value="horizontal">2 друг под другом</option>
     </select>
     <button type="button" disabled={busy} onClick={() => onCorrect(sheet, { rotation, split })}>
       {busy ? 'Распознаём…' : 'Применить и распознать'}

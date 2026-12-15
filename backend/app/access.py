@@ -6,8 +6,11 @@ import sqlite3
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
+
+from . import osp_directory
+from .access_labels import ROUTES
 
 from .config import ADMIN_LOGIN, ADMIN_PASSWORD, PRESENCE_WINDOW_SECONDS, SESSION_COOKIE_SECURE, SESSION_SECONDS
 from .letter_catalog import CATALOG
@@ -19,8 +22,8 @@ from .sessions import COOKIE_NAME, SessionCookie, authenticate, create_session, 
 
 Grant = Literal["verify1", "verify", "enter", "check", "print"]
 GRANTS = {
-    "verify1": "Верификация 1 · сразу в печать",
-    "verify": "Верификация 2 · внесение и контроль",
+    "verify1": ROUTES[1],
+    "verify": ROUTES[2],
     "enter": "Вносить данные в приложение",
     "check": "Проводить второй контроль",
     "print": "Отмечать печать",
@@ -326,3 +329,62 @@ def clear_registry(data: RegistryClearInput, session: SessionCookie = None):
         deleted = db.execute("DELETE FROM documents").rowcount
         db.execute("DELETE FROM people")
     return {"deleted": deleted}
+
+
+@router.get("/osp/search")
+def search_osp(q: str = "", offset: int = 0, session: SessionCookie = None):
+    require_session(session)
+    if len(q) > 100 or offset < 0:
+        raise HTTPException(422, "Проверьте параметры поиска ОСП")
+    with connection() as db:
+        return osp_directory.search(db, q, offset)
+
+
+@router.get("/osp/{code}")
+def read_osp(code: str, session: SessionCookie = None):
+    require_session(session)
+    with connection() as db:
+        return {"entry": osp_directory.lookup(db, code)}
+
+
+@router.get("/osp")
+def export_osp(session: SessionCookie = None):
+    with connection() as db:
+        _initialize(db)
+        _require_admin(db, session)
+        return Response(osp_directory.export_csv(db), media_type="text/csv", headers={
+            "Content-Disposition": 'attachment; filename="osp.csv"', "Cache-Control": "no-store",
+        })
+
+
+@router.post("/osp")
+def import_osp(file: UploadFile, session: SessionCookie = None):
+    with connection() as db:
+        _initialize(db)
+        _require_admin(db, session)
+        data = file.file.read(osp_directory.MAX_BYTES + 1)
+        if len(data) > osp_directory.MAX_BYTES:
+            raise HTTPException(413, "CSV превышает 5 МБ")
+        try:
+            entries = osp_directory.parse_csv(data)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        counts = dict(added=0, updated=0, unchanged=0)
+        for entry in entries:
+            counts[osp_directory.put(db, entry, admin_import=True)] += 1
+        return counts
+
+
+@router.get("/registry.xlsx")
+def export_registry(session: SessionCookie = None):
+    from .registry_report import build_report
+
+    with connection() as db:
+        _initialize(db)
+        _require_admin(db, session)
+        content = build_report(db)
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="registry.xlsx"',
+                             "Cache-Control": "no-store"})

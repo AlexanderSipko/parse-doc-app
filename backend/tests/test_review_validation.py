@@ -5,12 +5,12 @@ from app.registry_validation import REQUIRED_FIELDS, invalid_mask_keys, process_
 
 class ReviewValidationTests(unittest.TestCase):
     def test_form_contract(self):
-        self.assertEqual(len(set(REQUIRED_FIELDS)), 23)
+        self.assertEqual(len(set(REQUIRED_FIELDS)), 26)
         payload = process_payload({
             "fields": [{"key": key} for key in (*REQUIRED_FIELDS, "client_inn", "resolution_title", "birth_year", "birth_date")],
             "accounts": [{"fields": [{"key": "account_number"}, {"key": "bik"}]}],
         })
-        self.assertEqual(len(payload["fields"]), 25)
+        self.assertEqual(len(payload["fields"]), 28)
         self.assertEqual(payload["accounts"][0]["fields"], [{"key": "account_number"}])
 
     def test_account_fields(self):
