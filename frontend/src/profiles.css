@@ -1,0 +1,125 @@
+.grant-list {display: grid; gap: 5px; margin: 6px 0}
+.grant-list label {display: flex; align-items: center; gap: 5px}
+#root > .administration {overflow: auto; gap: 10px; padding: 16px}
+.profile-grid {display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr))}
+.profile-card {border: 1px solid var(--color-border); border-radius: 7px; padding: 10px; background: var(--color-surface)}
+.profile-card h3 {margin: 0 0 6px}
+.profile-table {overflow: auto}
+.profile-table table {width: 100%; border-collapse: collapse; background: var(--color-surface)}
+.profile-table th, .profile-table td {padding: 7px; text-align: left; border-bottom: 1px solid var(--color-border)}
+
+#root > header {height: auto; min-height: 44px; flex-wrap: wrap; padding-block: 4px}
+#root > header .workspace-actions {flex: 1 1 420px; flex-wrap: wrap}
+
+.account-indicator {display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; font-size: 13px}
+.account-indicator small {display: block; color: var(--color-text-secondary)}
+#root > header .workspace-actions {flex-basis: 100%}
+#root > header .cpu {display: none}
+.login-screen {display: grid !important; place-items: center}
+.login-card, .credentials-form {display: grid; gap: 8px}
+.login-card {width: min(100%, 340px); padding: 20px}
+.login-card label, .credentials-form label {display: grid; gap: 4px}
+.login-card input, .credentials-form input:not([type="checkbox"]) {min-width: 0; padding: 6px; border: 1px solid var(--color-border-strong); border-radius: 5px}
+
+#root > .workspace-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 12px;
+  height: auto;
+  padding: 5px 14px;
+}
+.workspace-header-left, .workspace-header-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px 8px;
+}
+.workspace-header-right {justify-content: flex-end}
+.workspace-header-center {justify-self: center}
+.workspace-header .workspace-nav {min-height: 34px}
+#root > .workspace-header .workspace-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.workspace-header .account-indicator {margin-left: 0; min-height: 34px}
+.workspace-header .account-indicator strong {
+  display: block;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-profile {display: grid; gap: 12px; max-width: 630px; padding: 14px}
+.new-profile h2 {margin: 0}
+.new-profile-fields, .new-profile-grants .grant-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.new-profile-fields label {display: grid; gap: 4px; font-size: 14px}
+.new-profile-fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 5px;
+}
+.new-profile-name {grid-column: 1 / -1}
+.new-profile-grants {
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--color-surface-subtle);
+}
+.new-profile-grants legend {padding: 0 4px; font-size: 13px; font-weight: 700}
+.new-profile > .primary {justify-self: start}
+@media (max-width: 650px) {
+  #root > .workspace-header {padding-inline: 8px; gap: 4px}
+  .workspace-header-right .workspace-nav {justify-content: flex-end}
+  .new-profile-fields, .new-profile-grants .grant-list {grid-template-columns: minmax(0, 1fr)}
+}
+
+/* The controls keep their width; only the file label or result selector shrinks. */
+.workspace-header-left {flex-wrap: nowrap}
+.workspace-header-left > .workspace-nav {flex: 0 0 auto}
+#root > .workspace-header .workspace-actions {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.workspace-actions > .upload-action, .workspace-actions > .recognize-action {flex: 0 0 auto}
+.workspace-actions > .recognize-action {min-width: 124px; justify-content: center}
+.workspace-actions .workspace-file-status {flex: 1 1 110px; min-width: 0; overflow: hidden}
+#root .workspace-file-status .upload-summary {display: block; max-width: 100%}
+.workspace-file-status select {display: block; width: 100%; text-overflow: ellipsis}
+
+@media (max-width: 1100px) {
+  .workspace-header-left {display: contents}
+  #root > .workspace-header .workspace-actions {grid-column: 1 / -1; grid-row: 2}
+  .workspace-header-left > .workspace-nav {grid-column: 1; grid-row: 1}
+  .workspace-header-center {grid-column: 2; grid-row: 1}
+  .workspace-header-right {grid-column: 3; grid-row: 1}
+}
+
+.administration summary {cursor: pointer; color: var(--color-action-strong); font-weight: 600; padding: 7px 0}
+.administration > * {flex-shrink: 0}
+.administration .profile-grid {align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr))}
+.administration .profile-card > .grant-list {padding: 8px; border-radius: 6px; background: var(--color-section)}
+.admin-create > summary {width: fit-content; padding: 9px 14px; background: var(--color-action-soft); border-radius: 6px}
+.ocr-settings summary { cursor: pointer; font-weight: 600 }
+.ocr-settings summary svg { vertical-align: middle; margin-right: 5px }
+.ocr-settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+.ocr-profiles { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 8px }
+.ocr-profiles label { border: 1px solid var(--color-border); padding: 10px; border-radius: 6px; cursor: pointer; font-weight: 600 }
+.ocr-profiles label:has(:checked) { border-color: var(--color-action); background: var(--d-color-dark-blue-109) }
+.ocr-profiles small { display: block; font-size: 13px; font-weight: normal; margin-top: 5px; line-height: 1.4 }
+.ocr-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 14px; font-size: 14px }
+.ocr-options label { display: inline-flex; align-items: center; gap: 5px }
+.ocr-settings input { accent-color: var(--color-action-strong) }
+.registry-clear { border-color: var(--d-color-red-147) }
+.registry-clear button { color: var(--d-color-red-603); background: var(--d-color-red-109); border: 1px solid currentColor; border-radius: 6px; padding: 8px 12px }
+.registry-clear button:hover { background: var(--d-color-red-117) }

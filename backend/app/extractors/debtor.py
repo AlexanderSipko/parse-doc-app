@@ -1,0 +1,16 @@
+import re
+
+from ..fssp_context import debtor_block
+from ..parsing_rules import COMPANY, DEBTOR_PERSON
+from .base import DocumentFieldExtractor
+
+
+class DebtorExtractor(DocumentFieldExtractor):
+    key = 'debtor'
+    label = 'Должник'
+
+    def extract(self, context):
+        block, offset = debtor_block(context.text)
+        # The name must start at the party marker. Never search for any person on the page.
+        match = re.match(rf"({COMPANY}|{DEBTOR_PERSON})", block, re.I)
+        return self.result(context, match, offset)

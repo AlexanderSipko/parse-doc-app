@@ -1,0 +1,39 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      CPU_WORKERS: ${CPU_WORKERS:-2}
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-31457280}
+      MAX_PAGES: ${MAX_PAGES:-30}
+      MAX_ACTIVE_BATCHES: ${MAX_ACTIVE_BATCHES:-2}
+      MAX_BATCH_FILES: ${MAX_BATCH_FILES:-6}
+      MAX_BATCH_BYTES: ${MAX_BATCH_BYTES:-67108864}
+      RETRY_AFTER_SECONDS: ${RETRY_AFTER_SECONDS:-15}
+      OCR_PAGE_TIMEOUT: ${OCR_PAGE_TIMEOUT:-60}
+      OMP_THREAD_LIMIT: ${OMP_THREAD_LIMIT:-1}
+      TESSERACT_LANG: rus
+      REGISTRY_DB: /data/registry.sqlite3
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+    volumes:
+      - registry_data:/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  frontend:
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:5173"
+
+volumes:
+  registry_data:

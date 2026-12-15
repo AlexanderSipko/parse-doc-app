@@ -1,0 +1,120 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { FileText, ZoomIn, ZoomOut } from 'lucide-react';
+import { VIEWER_ZOOM } from './config.js';
+import PageText from './PageText.jsx';
+
+export default function DocumentViewer({ busy, onCorrect, current, source, active, selection, showMarkup, setShowMarkup, visible }) {
+  const [zoom, setZoom] = useState(VIEWER_ZOOM.initial);
+  const [preview, setPreview] = useState(null);
+  // Preview only the difference from the rotation already applied by OCR.
+  const [angles, setAngles] = useState({});
+  const sheetKey = page => current.document_id + '-' + page.sheet;
+  const angle = page => angles[sheetKey(page)] ?? current.layouts?.[page.sheet]?.rotation ?? 0;
+  const pages = current?.pages ?? [];
+
+  useEffect(() => {
+    const url = source ? URL.createObjectURL(source) : null;
+    setPreview(url);
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [source]);
+
+  // Scroll only the document panel, using the rendered box after zoom and layout.
+  const viewerPages = useRef(null);
+  useEffect(() => {
+    const viewer = viewerPages.current;
+    const region = viewer?.querySelector('.fieldbox.on');
+    if (!visible || !region) return;
+
+    const viewport = viewer.getBoundingClientRect();
+    const box = region.getBoundingClientRect();
+    if (box.top >= viewport.top && box.bottom <= viewport.bottom) return;
+
+    viewer.scrollTo({
+      top: viewer.scrollTop + box.top - viewport.top - (viewer.clientHeight - box.height) / 2,
+      behavior: 'smooth',
+    });
+  }, [active, selection, showMarkup, visible, current?.document_id]);
+
+  const accounts = current?.accounts ?? [];
+  const fields = [
+    ...(current?.fields ?? []),
+    ...accounts.flatMap((account, index) => account.fields.map(field => ({
+      ...field, key: `${field.key}-${index}`,
+    }))),
+  ];
+  const regions = showMarkup ? fields.find(field => field.key === active)?.regions ?? [] : [];
+
+  function changeZoom(direction) {
+    const { min, max, step } = VIEWER_ZOOM;
+    setZoom(value => Math.max(min, Math.min(max, value + direction * step)));
+  }
+
+  return <section className="viewer">
+    <div className="toolbar">
+      <div><b>Оригинал документа</b><span>{current?.filename || 'Здесь появится предпросмотр'}</span></div>
+      <div className="zoom">
+        <button type="button" className="markup-toggle" aria-pressed={showMarkup}
+          onClick={() => setShowMarkup(value => !value)}>
+          Подсветка: {showMarkup ? 'вкл.' : 'выкл.'}
+        </button>
+        <button type="button" aria-label="Уменьшить" onClick={() => changeZoom(-1)}><ZoomOut /></button>
+        <span>{Math.round(zoom * 100)}%</span>
+        <button type="button" aria-label="Увеличить" onClick={() => changeZoom(1)}><ZoomIn /></button>
+      </div>
+    </div>
+    {!current ? <div className="empty">
+      <FileText size={38} />
+      <b>Документ появится здесь</b>
+      <span>Выберите файлы слева и запустите распознавание</span>
+    </div> : <div className="pages" ref={viewerPages}>
+      {pages.map(page => <div className="page" key={page.page}>
+        <div className="page-label">Страница {page.page} · {page.source}{current.layouts?.[page.sheet]?.split && current.layouts[page.sheet].split !== 'none' && ' · лист ' + page.sheet + ', часть ' + page.part}</div>
+        {onCorrect && page.part === 1 && <SheetControls key={current.document_id + '-' + page.sheet}
+          rotation={angle(page)} rotate={value => setAngles(old => ({ ...old, [sheetKey(page)]: value }))}
+          sheet={page.sheet} layout={current.layouts?.[page.sheet]} busy={busy} onCorrect={onCorrect} />}
+        <PageText key={current.document_id} page={page} />
+        <RotatedPage page={page} zoom={zoom} degrees={angle(page) - (current.layouts?.[page.sheet]?.rotation ?? 0)}>
+          <img src={page.preview_data || preview} alt="Страница документа" />
+          {regions.filter(region => region.page === page.page).map(({ bbox }, index) => (
+            <span key={index} className="fieldbox on" style={{
+              left: `${bbox.x * 100}%`, top: `${bbox.y * 100}%`,
+              width: `${bbox.width * 100}%`, height: `${bbox.height * 100}%`,
+            }} />
+          ))}
+        </RotatedPage>
+      </div>)}
+    </div>}
+    <footer><span><i /> Область выбранного поля</span><span>Координаты нормализованы 0–1</span></footer>
+  </section>;
+}
+
+function RotatedPage({ page, zoom, degrees, children }) {
+  const sideways = degrees % 180 !== 0;
+  const ratio = page.width / page.height;
+  return <div className="page-frame" style={{
+    width: `${zoom * 100}%`, aspectRatio: sideways ? 1 / ratio : ratio,
+  }}>
+    <div className="image-wrap" style={{
+      width: `${sideways ? ratio * 100 : 100}%`,
+      transform: `translate(-50%, -50%) rotate(${degrees}deg)`,
+    }}>{children}</div>
+  </div>;
+}
+
+function SheetControls({ sheet, layout, busy, onCorrect, rotation, rotate }) {
+  const [split, setSplit] = useState(layout?.split ?? 'none');
+  return <div className="sheet-controls">
+    <span>Лист {sheet}</span>
+    <button type="button" disabled={busy} title="Повернуть влево" onClick={() => rotate((rotation + 270) % 360)}>↶ 90°</button>
+    <button type="button" disabled={busy} title="Повернуть вправо" onClick={() => rotate((rotation + 90) % 360)}>↷ 90°</button>
+    <span>Поворот {rotation}°</span>
+    <select aria-label="Страниц на листе после поворота" value={split} disabled={busy} onChange={event => setSplit(event.target.value)}>
+      <option value="none">Одна страница</option>
+      <option value="vertical">Две · слева направо</option>
+      <option value="horizontal">Две · сверху вниз</option>
+    </select>
+    <button type="button" disabled={busy} onClick={() => onCorrect(sheet, { rotation, split })}>
+      {busy ? 'Распознаём…' : 'Применить и распознать'}
+    </button>
+  </div>;
+}

@@ -1,0 +1,221 @@
+"""Registry API for manual transfer and second review."""
+
+from decimal import InvalidOperation
+from io import BytesIO
+from typing import Literal
+from zipfile import BadZipFile
+from xml.parsers.expat import ExpatError
+
+from jinja2 import TemplateError
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel, Field
+
+from .access import require_grant, require_session
+from .letters import export_letters
+from .word_template import DOCX_TYPE
+from .sessions import SessionCookie
+from .subjects import SUBJECTS
+from .registry_validation import DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, valid_account
+from .registry_store import RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
+
+router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
+
+
+class ReviewField(BaseModel):
+    key: str
+    label: str
+    value: str | None = None
+    verified: bool = False
+
+
+class ReviewAccount(BaseModel):
+    fields: list[ReviewField] = Field(max_length=20)
+
+
+class ReviewSubmission(BaseModel):
+    mode: Literal[1, 2] = 2
+    debtor_type: Literal["person", "company"] | None = None
+    document_id: str = Field(min_length=1, max_length=100)
+    filename: str = Field(min_length=1, max_length=512)
+    person_id: int | None = None
+    fields: list[ReviewField] = Field(max_length=80)
+    accounts: list[ReviewAccount] = Field(max_length=100)
+
+
+@router.get("/people")
+def people(scope: Literal["all", "active", "history"] = "all", session: SessionCookie = None):
+    require_session(session)
+    return list_people(scope)
+
+
+@router.post("/documents")
+def submit(submission: ReviewSubmission, session: SessionCookie = None):
+    actor_id = require_grant(session, "verify1" if submission.mode == 1 else "verify")
+    fields = [item.model_dump() for item in submission.fields]
+    accounts = [item.model_dump() for item in submission.accounts]
+    required = DIRECT_FIELDS if submission.mode == 1 else REQUIRED_FIELDS
+    required += ("client_inn" if submission.debtor_type == "company" else "birth_date",)
+    missing = [key for key in required if not field_value(fields, key)]
+    if missing:
+        raise HTTPException(422, f"Не заполнены обязательные поля: {', '.join(missing)}")
+    keys = {item["key"] for item in fields}
+    if len(fields) != len(keys) or keys.difference(required):
+        raise HTTPException(422, "Лишние или повторяющиеся поля постановления")
+    if submission.debtor_type == "company":
+        if len(field_value(fields, "client_inn")) != 10:
+            raise HTTPException(422, "ИНН организации должен содержать 10 цифр")
+    if "enforcement_subject" in required and field_value(fields, "enforcement_subject") not in SUBJECTS:
+        raise HTTPException(422, "Выберите предмет исполнения из справочника")
+    if not accounts:
+        raise HTTPException(422, "Добавьте хотя бы один банковский счёт")
+    invalid = invalid_mask_keys({key: field_value(fields, key) for key in keys})
+    if invalid:
+        raise HTTPException(422, f"Неверный формат: {', '.join(invalid)}")
+    if any(str(item["value"] or "").strip() and not item["verified"] for item in fields):
+        raise HTTPException(422, "Подтвердите заполненные поля")
+    if not all(valid_account(account["fields"]) for account in accounts):
+        raise HTTPException(422, "Проверьте каждый счёт должника. Номер должен содержать 20 цифр.")
+    try:
+        return save_document(submission.document_id, submission.filename, fields, accounts, None if submission.debtor_type == "person" else submission.person_id, actor_id, submission.mode, submission.debtor_type)
+    except RegistryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+TRANSITION_GRANTS = {
+    "enter": "enter",
+    "check": "check",
+    "return": "check",
+    "print": "print",
+    "back_to_verification": "enter",
+    "back_to_transfer": "check",
+    "back_to_control": "print",
+    "back_to_print": "print",
+}
+
+
+@router.post("/documents/{document_id}/{action}")
+def transition(
+    document_id: str, action: Literal[
+        "enter", "check", "return", "print",
+        "back_to_verification", "back_to_transfer", "back_to_control", "back_to_print",
+    ],
+    session: SessionCookie = None,
+):
+    actor_id = require_grant(session, TRANSITION_GRANTS[action])
+    try:
+        return transition_document(document_id, action, actor_id)
+    except RegistryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class Selection(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+@router.post("/batch/{action}")
+def change_batch(
+    action: Literal["enter", "check", "return", "print", "back_to_verification",
+                    "back_to_transfer", "back_to_control", "back_to_print"],
+    selection: Selection, session: SessionCookie = None,
+):
+    actor = require_grant(session, TRANSITION_GRANTS[action])
+    try:
+        return transition_batch(selection.ids, action, actor)
+    except RegistryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+EXPORT_GRANTS = {"transfer": "enter", "control": "check", "letters": "print", "history": "print"}
+
+
+@router.post("/exports/{kind}")
+def export_selection(kind: Literal["transfer", "control", "letters", "history"],
+                     selection: Selection, session: SessionCookie = None):
+    require_grant(session, EXPORT_GRANTS[kind])
+    return workbook_response(kind, set(selection.ids))
+
+
+@router.get("/exports/{kind}")
+def export(kind: Literal["transfer", "control", "letters", "history"], document_id: str | None = None,
+           session: SessionCookie = None):
+    require_grant(session, EXPORT_GRANTS[kind])
+    return workbook_response(kind, {document_id} if document_id is not None else None)
+
+
+def workbook_response(kind, ids):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    statuses = {
+        "transfer": {"verified"},
+        "control": {"entered", "returned"},
+        "letters": {"checked"},
+        "history": {"printed"},
+    }[kind]
+    documents = [
+        (person, document)
+        for person in list_people("history" if kind == "history" else "active")
+        for document in person["documents"]
+        if document["status"] in statuses and (ids is None or document["id"] in ids)
+        and not (kind == "control" and document["mode"] == 1)
+    ]
+    if ids is not None and len(documents) != len(ids):
+        raise HTTPException(409, "Состав колонки изменился. Обновите реестр и проверьте выбор.")
+    columns = {
+        field["key"]: field["label"]
+        for _, document in documents for field in document["fields"]
+    }
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Документы"
+    sheet.append(["Карточка", "Документ", "Статус", "Обновлено", *columns.values(), "Номера счетов"])
+    sheet.cell(1, sheet.max_column + 1, "ID поступления")
+    details = workbook.create_sheet("Счета")
+    details.append(["ID поступления", "ФИО или наименование должника", "Номер постановления", "Номер счёта"])
+    for person, document in documents:
+        values = {field["key"]: field["value"] for field in document["fields"]}
+        accounts = [
+            field_value(account["fields"], "account_number") for account in document["accounts"]
+        ]
+        for account in document["accounts"]:
+            details.append([document["id"], values.get("client_full_name"), values.get("resolution_number"),
+                            field_value(account["fields"], "account_number")])
+        sheet.append([
+            values.get("client_full_name") or person["name"], document["filename"], document["status"], document["updated_at"],
+            *(values.get(key) for key in columns), ", ".join(accounts), document["id"],
+        ])
+    # Preserve identifiers as text and prevent input beginning with '=' becoming a formula.
+    for tab in (sheet, details):
+        tab.freeze_panes = "C2"
+        tab.auto_filter.ref = tab.dimensions
+        for cell in tab[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="114870")
+            tab.column_dimensions[get_column_letter(cell.column)].width = max(24, len(cell.value) + 4)
+        for row in tab.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"
+    output = BytesIO()
+    workbook.save(output)
+    return Response(
+        output.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{kind}.xlsx"'},
+    )
+
+@router.get("/letters")
+def letters(document_id: str | None = None, session: SessionCookie = None):
+    require_grant(session, "print")
+    try:
+        content = export_letters(document_id)
+    except RegistryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (TemplateError, InvalidOperation, ValueError, BadZipFile, ExpatError, OSError) as exc:
+        raise HTTPException(422, "Не удалось сформировать письмо. Проверьте шаблон и данные.") from exc
+    archive = document_id is None
+    filename = "letters.zip" if archive else "letter.docx"
+    return Response(content, media_type="application/zip" if archive else DOCX_TYPE,
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "no-store"})

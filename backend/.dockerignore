@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!app/
+!app/*.py
+!app/subjects.txt
+!app/extractors/
+!app/extractors/*.py
+*.local.*
+**/*.local.*
+**/*.private.*
+**/*.secret.*
+
+!app/letter.docx
+!app/letter_direct.docx

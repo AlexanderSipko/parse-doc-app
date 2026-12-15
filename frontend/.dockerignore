@@ -1,0 +1,13 @@
+**
+!package.json
+!index.html
+!vite.config.js
+!src/
+!src/*.js
+!src/*.jsx
+!src/*.css
+**/*.local.*
+**/*.private.*
+**/*.secret.*
+
+!src/logo.svg

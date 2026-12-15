@@ -1,0 +1,76 @@
+#root > main[hidden], #root .workspace-actions[hidden] {display: none}
+.workspace-nav {display: flex; align-items: center; gap: 4px; flex-shrink: 0}
+.workspace-nav button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-action-strong);
+  cursor: pointer;
+  font-size: 13px;
+}
+.workspace-nav button[aria-pressed="true"] {background: var(--color-action-soft); font-weight: 700}
+#root > .reference {overflow: auto}
+.reference-content {width: min(100%, 1120px); margin: 0 auto; padding: 18px 12px 24px}
+.reference h1 {display: flex; align-items: center; gap: 10px; margin: 0 0 20px}
+.reference h2 {margin: 0 0 10px}
+.reference section + section {margin-top: 22px}
+.reference p, .reference dd {color: var(--color-text-secondary); font-size: 14px; line-height: 1.5}
+.reference-flow, .reference-legend {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+}
+.reference-flow li, .reference-legend > div, .reference-card {
+  position: relative;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+.reference-flow li {display: grid; gap: 5px; align-content: start; font-size: 14px}
+.reference-flow li span {font-size: 13px; line-height: 1.45; color: var(--color-text-secondary)}
+.reference-icon, .reference-arrow, .reference dt svg, .reference summary svg {color: var(--color-action)}
+.reference-arrow {position: absolute; right: 9px; top: 13px}
+.reference-legend {grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr))}
+.reference dt {display: flex; align-items: center; gap: 7px; font-weight: 700}
+.reference dd {margin: 4px 0 0}
+.reference-swatch {width: 16px; height: 16px; border: 1px solid #68756c44; border-radius: 4px}
+.reference-swatch.empty {background: var(--color-missing)}
+.reference-swatch.incomplete {background: var(--color-invalid)}
+.reference-swatch.extracted {background: var(--color-ocr)}
+.reference-swatch.verified {background: var(--color-verified)}
+.reference-card {padding: 0; margin: 8px 0}
+.reference-card summary {cursor: pointer; padding: 10px 12px; font-weight: 700}
+.reference-card summary svg {vertical-align: middle; margin-right: 4px}
+.reference-table {overflow-x: auto}
+.reference table {width: 100%; border-collapse: collapse; font-size: 14px}
+.reference th, .reference td {padding: 8px 12px; border-top: 1px solid var(--color-border); text-align: left; vertical-align: top}
+.reference thead {background: var(--color-section)}
+.reference th code {display: block; margin-top: 2px; overflow-wrap: anywhere; color: var(--color-text-secondary); font-weight: 400}
+@media (max-width: 900px) {
+  .reference-flow {grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr))}
+  .reference-arrow {display: none}
+  #root > header .upload-summary {display: none}
+}
+@media (max-width: 900px) and (min-width: 761px) {
+  #root > header .brand small {display: none}
+  #root > header {gap: 6px}
+}
+
+.reference-flow.business-flow {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  margin-top: 10px;
+}
+.business-flow li {grid-template-rows: auto auto 1fr auto}
+.business-flow small {margin-top: 4px; color: var(--color-action-strong); font-weight: 700}
+#business-workflow ~ h3 {display: flex; align-items: center; gap: 6px}
+#business-workflow ~ .reference-table {margin: 8px 0; border: 1px solid var(--color-border); border-radius: 8px}
+
+.reference-table table {min-width: 720px}
+.reference-table td, .reference-table th {overflow-wrap: anywhere}
+.reference-table .mode-cell { width: 9rem; text-align: center; vertical-align: middle }
+.reference-table .mode-cell svg { color: var(--color-action-strong); stroke-width: 3 }
+.reference-table .mode-cell span { color: var(--color-text-secondary) }

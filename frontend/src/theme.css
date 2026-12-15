@@ -1,0 +1,58 @@
+:root {
+  /* Palette primitives used by the interface. */
+  --d-color-white-101: #fff;
+  --d-color-grey-1514: #252628;
+  --d-color-grey-868: #494c4b;
+  --d-color-grey-517: #6d6d6d;
+  --d-color-grey-166: #c8c8cb;
+  --d-color-grey-134: #dedede;
+  --d-color-grey-124: #e6e6e6;
+  --d-color-grey-114: #efefef;
+  --d-color-grey-109: #f4f4f4;
+  --d-color-grey-106: #f8f8f8;
+  --d-color-dark-blue-1412: #012f42;
+  --d-color-dark-blue-961: #114870;
+  --d-color-dark-blue-596: #1368a1;
+  --d-color-dark-blue-389: #2487ca;
+  --d-color-dark-blue-264: #64a5d9;
+  --d-color-dark-blue-144: #badcee;
+  --d-color-dark-blue-109: #edf6fc;
+  --d-color-blue-104: #f0fcff;
+  --d-color-mint-119: #bdf8db;
+  --d-color-mint-107: #e5fcf1;
+  --d-color-emerald-439: #038a5a;
+  --d-color-red-603: #b92f10;
+  --d-color-red-147: #ffc9b5;
+  --d-color-red-117: #ffe8e3;
+  --d-color-red-110: #fff0f0;
+  --d-color-yellow-214: #eea20f;
+  --d-color-yellow-134: #fadc89;
+  --d-color-yellow-114: #fdf0c1;
+  --d-color-yellow-104: #fffae0;
+
+  /* Semantic names keep the form, board and reference in sync. */
+  --color-page: var(--d-color-grey-109);
+  --color-surface: var(--d-color-white-101);
+  --color-surface-subtle: var(--d-color-grey-106);
+  --color-section: var(--d-color-grey-114);
+  --color-text: var(--d-color-grey-1514);
+  --color-text-secondary: var(--d-color-grey-868);
+  --color-muted: var(--d-color-grey-517);
+  --color-border: var(--d-color-grey-124);
+  --color-border-strong: var(--d-color-grey-166);
+  --color-action: var(--d-color-dark-blue-596);
+  --color-action-strong: var(--d-color-dark-blue-961);
+  --color-action-soft: var(--d-color-dark-blue-109);
+  --color-action-border: var(--d-color-dark-blue-144);
+  --color-focus: var(--d-color-dark-blue-389);
+  --color-verified: var(--d-color-mint-107);
+  --color-verified-strong: var(--d-color-mint-119);
+  --color-success: var(--d-color-emerald-439);
+  --color-missing: var(--d-color-red-117);
+  --color-invalid: var(--d-color-red-110);
+  --color-error: var(--d-color-red-603);
+  --color-ocr: var(--d-color-yellow-114);
+  --color-warning-soft: var(--d-color-yellow-104);
+  --color-warning-border: var(--d-color-yellow-134);
+  --color-source-outline: #e02020;
+}
