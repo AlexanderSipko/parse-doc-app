@@ -171,6 +171,10 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
     setActive(null);
   }
 
+  function rememberTemplate(id, key) {
+    setResults(rows => rows.map(row => row.document_id === id ? { ...row, template_key: key } : row));
+  }
+
   function markSaved(saved, reviewed) {
     setResults(rows => rows.map(row => row.document_id === saved.id
       ? { ...reviewed, person_id: saved.person_id, stored: true } : row));
@@ -241,6 +245,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
           {current?.status === 'error' && <div className="error">{current.error}</div>}
           {current?.status === 'processed' && current.stored && <section className="fields">
             {current.mode === 1 ? <DirectPrint key={current.document_id} document={current}
+              templates={profile.letter_templates} onTemplate={rememberTemplate}
               allowed={profile.grants.includes('print')}
               onCorrect={canReview ? () => setResults(rows => rows.map(row => row.document_id === current.document_id
                 ? { ...row, stored: false } : row)) : undefined}
@@ -308,7 +313,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
       </div>
     </main>
     {view === 'reference' && <Reference directFields={profile.direct_fields} />}
-    {view === 'registry' && <Registry profile={profile} stageCounts={stageCounts} onEdit={openReturned} />}
+    {view === 'registry' && <Registry onTemplate={rememberTemplate} profile={profile} stageCounts={stageCounts} onEdit={openReturned} />}
     {view === 'admin' && profile.is_admin && <Administration active={profile} onRegistryCleared={removeClearedRecords}
       definitions={definitions} onProfileChanged={onProfileChanged} onSessionEnded={onSessionEnded} />}
   </>;

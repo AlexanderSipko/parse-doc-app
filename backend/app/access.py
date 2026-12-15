@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from .config import ADMIN_LOGIN, ADMIN_PASSWORD, PRESENCE_WINDOW_SECONDS, SESSION_COOKIE_SECURE, SESSION_SECONDS
+from .letter_catalog import CATALOG
 from .ocr_settings import OcrSettings, load_settings
 from .registry_store import connection
 from .registry_validation import DIRECT_FIELDS
@@ -82,7 +83,7 @@ def _profile(db, profile_id):
     """, (profile_id,)).fetchone()
     if row is None:
         raise HTTPException(403, "Профиль не найден")
-    return {**_serialize(row), "direct_fields": DIRECT_FIELDS}
+    return {**_serialize(row), "direct_fields": DIRECT_FIELDS, "letter_templates": list(CATALOG.items())}
 
 
 def require_session(session):

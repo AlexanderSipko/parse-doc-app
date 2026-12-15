@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 
 from .config import REGISTRY_DB
+from .letter_catalog import CATALOG, DEFAULT_TEMPLATE
 from .registry_validation import process_payload
 
 SCHEMA = """
@@ -22,6 +23,10 @@ CREATE TABLE IF NOT EXISTS documents (
     status TEXT NOT NULL CHECK(status IN ('verified', 'entered', 'checked', 'returned')),
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS document_templates (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    template_key TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS printed_documents (
     document_id TEXT PRIMARY KEY REFERENCES documents(id),
@@ -131,16 +136,38 @@ def save_document(document_id, filename, fields, accounts, person_id=None, actor
                 proceeding_number = excluded.proceeding_number, status = excluded.status,
                 payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
         """, (document_id, person_id, filename, proceeding, status, payload))
+        if status == "checked":
+            _ensure_template(db, document_id)
         _record_event(db, actor_id, document_id, "verify")
         return {"id": document_id, "person_id": person_id, "status": status}
+
+
+def _ensure_template(db, document_id):
+    db.execute("INSERT OR IGNORE INTO document_templates VALUES (?, ?)", (document_id, DEFAULT_TEMPLATE))
+
+
+def choose_template(document_id, key):
+    if key not in CATALOG:
+        raise ValueError("Шаблон отсутствует в списке")
+    with connection() as db:
+        changed = db.execute("""
+            INSERT INTO document_templates (document_id, template_key)
+            SELECT id, ? FROM documents WHERE id = ? AND status = 'checked'
+              AND NOT EXISTS (SELECT 1 FROM printed_documents WHERE document_id = ?)
+            ON CONFLICT(document_id) DO UPDATE SET template_key=excluded.template_key
+        """, (key, document_id, document_id)).rowcount
+        if not changed:
+            raise RegistryConflict("Документ недоступен для печати. Обновите реестр.")
+    return {"template_key": key}
 
 
 def list_people(scope="all"):
     with connection() as db:
         rows = db.execute("""
             SELECT p.id AS person_id, p.name, p.inn, d.id, d.filename,
-                   d.proceeding_number, d.status, d.updated_at, d.payload, h.printed_at
+                   d.proceeding_number, d.status, d.updated_at, d.payload, h.printed_at, t.template_key
             FROM people p LEFT JOIN documents d ON d.person_id = p.id
+            LEFT JOIN document_templates t ON t.document_id = d.id
             LEFT JOIN printed_documents h ON h.document_id = d.id
             WHERE ? = 'all'
                OR (? = 'active' AND d.id IS NOT NULL AND h.document_id IS NULL)
@@ -155,6 +182,7 @@ def list_people(scope="all"):
         if row["id"] is not None:
             person["documents"].append({
                 "id": row["id"], "filename": row["filename"],
+                "template_key": row["template_key"] or DEFAULT_TEMPLATE,
                 "status": "printed" if row["printed_at"] else row["status"],
                 "proceeding_number": row["proceeding_number"],
                 "updated_at": row["printed_at"] or row["updated_at"],
@@ -193,6 +221,7 @@ def _transition(db, document_id, action, actor_id):
         if not changed:
             raise RegistryConflict("Документ уже в истории или ещё не прошёл второй контроль.")
         _record_event(db, actor_id, document_id, action)
+        _ensure_template(db, document_id)
         return {"id": document_id, "status": "printed"}
 
     if action == "back_to_print":
@@ -218,4 +247,6 @@ def _transition(db, document_id, action, actor_id):
     if not changed:
         raise RegistryConflict("Статус уже изменился или переход недоступен. Обновите список.")
     _record_event(db, actor_id, document_id, action)
+    if target == "checked":
+        _ensure_template(db, document_id)
     return {"id": document_id, "status": target}

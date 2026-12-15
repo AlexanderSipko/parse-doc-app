@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Copy, Download, History, Search } from 'lucide-react';
-import { changeBatch, downloadBatch, downloadLetters, exportUrl, readPeople } from './registryApi.js';
+import LetterTemplate from './LetterTemplate.jsx';
+import { selectTemplate, changeBatch, downloadBatch, downloadLetters, exportUrl, readPeople } from './registryApi.js';
 import StagePresence from './StagePresence.jsx';
 import './registry.css';
 
@@ -81,7 +82,7 @@ function previousAction(document) {
   return previousActions[document.status];
 }
 
-function DocumentCard({ person, document, stage, busy, grants, onChange, onEdit, onCopy, onLetter }) {
+function DocumentCard({ templates, onSelectTemplate, person, document, stage, busy, grants, onChange, onEdit, onCopy, onLetter }) {
   const next = nextActions[document.status];
   const previous = previousAction(document);
   const canExport = grants.includes(stage === 'history' ? 'print' : columns.find(column => column.id === stage).grant);
@@ -97,9 +98,14 @@ function DocumentCard({ person, document, stage, busy, grants, onChange, onEdit,
       {document.proceeding_number && <small>ИП {document.proceeding_number}</small>}
       <small className={document.status === 'checked' ? 'registry-ready' : undefined}>{statuses[document.status]}</small>
     </summary>
+    {stage === 'letters' && grants.includes('print') &&
+      <LetterTemplate options={templates} value={document.template_key} disabled={busy}
+        onSelect={key => onSelectTemplate(document.id, key)} />}
+    {(stage === 'history' || (stage === 'letters' && !grants.includes('print'))) &&
+      <p>Шаблон · {templates.find(([key]) => key === document.template_key)?.[1] ?? document.template_key}</p>}
     <div className="registry-actions">
       {stage === 'letters' && grants.includes('print') &&
-        <button type="button" className="subtle" disabled={busy} onClick={() => onLetter(document.id)}>
+        <button type="button" className="subtle" disabled={busy} onClick={() => onLetter(document.id, document.template_key)}>
           <Download size={14} /> Выгрузить письмо · Word
         </button>}
       {canAdvance && <button type="button" className="primary" disabled={busy}
@@ -120,7 +126,7 @@ function DocumentCard({ person, document, stage, busy, grants, onChange, onEdit,
   </details>;
 }
 
-export default function Registry({ onEdit, profile, stageCounts }) {
+export default function Registry({ onTemplate, onEdit, profile, stageCounts }) {
   const [people, setPeople] = useState([]);
   const [selected, setSelected] = useState([]);
   useEffect(() => setSelected([]), [profile.grants]);
@@ -211,12 +217,30 @@ export default function Registry({ onEdit, profile, stageCounts }) {
     }
   }
 
-  async function exportLetters(id) {
+  async function saveTemplate(id, key) {
     setPending(true);
     setNotice('');
     setMessage('');
     try {
-      await downloadLetters(id);
+      await selectTemplate(id, key);
+      setPeople(rows => rows.map(person => ({
+        ...person, documents: person.documents.map(doc => doc.id === id ? { ...doc, template_key: key } : doc),
+      })));
+      onTemplate(id, key);
+      setMessage('Шаблон письма сохранён.');
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function exportLetters(id, template) {
+    setPending(true);
+    setNotice('');
+    setMessage('');
+    try {
+      await downloadLetters(id, template);
       setMessage((id ? 'Письмо Word сформировано.' : 'Архив писем сформирован.') + ' Статус не изменён.');
     } catch (error) {
       setNotice(error.message);
@@ -355,7 +379,7 @@ export default function Registry({ onEdit, profile, stageCounts }) {
               {documents.map(document => <div className="group-document" key={document.id}>
                 <input type="checkbox" disabled={!allowed || pending || !ready} aria-label={'Выбрать ' + document.filename}
                   checked={allowed && selected.includes(document.id)} onChange={event => toggle([document], event.target.checked)} />
-                <DocumentCard person={person} document={document} stage={column.id} busy={pending || !ready}
+                <DocumentCard templates={profile.letter_templates} onSelectTemplate={saveTemplate} person={person} document={document} stage={column.id} busy={pending || !ready}
                   grants={profile.grants} onChange={(doc, action) => change([doc], action)}
                   onEdit={onEdit} onCopy={copy} onLetter={exportLetters} />
               </div>)}

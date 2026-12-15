@@ -51,8 +51,14 @@ export async function downloadBatch(stage, ids) {
   await saveDownload(response, stage + '-' + ids.length + '.xlsx');
 }
 
-export async function downloadLetters(id) {
-  const url = root + '/letters' + (id ? '?document_id=' + encodeURIComponent(id) : '');
+export const selectTemplate = (id, key) =>
+  request('/letters/' + encodeURIComponent(id) + '/template', { key });
+
+export async function downloadLetters(id, template) {
+  const query = new URLSearchParams();
+  if (id) query.set('document_id', id);
+  if (id && template) query.set('template', template);
+  const url = root + '/letters' + (id ? '?' + query : '');
   const response = await fetch(url, { credentials: 'include' });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));

@@ -100,6 +100,8 @@ class PermissionsTests(unittest.TestCase):
         self.assertIn("client_inn", missing.exception.detail)
         inn.value = "0123456789"
         self.assertEqual(api.submit(submission, self.session)["status"], "checked")
+        choice = api.TemplateChoice(key="notice")
+        self.denied(api.select_template, "doc", choice)
         self.denied(api.letters, "doc")
         self.denied(api.transition, "doc", "print")
         self.grant("verify1", "print")
@@ -111,6 +113,9 @@ class PermissionsTests(unittest.TestCase):
             self.assertIn("ул. Примерная, 42", xml)
             self.assertNotIn("{{", xml)
         self.assertEqual(api.people("active", self.session)[0]["documents"][0]["status"], "checked")
+        api.select_template("doc", choice, self.session)
+        with ZipFile(BytesIO(api.letters("doc", self.session, "notice").body)) as letter:
+            self.assertIn("УВЕДОМЛЕНИЕ О СЧЕТАХ", letter.read("word/document.xml").decode())
         api.transition("doc", "back_to_control", self.session)
         self.assertEqual(api.people("active", self.session)[0]["documents"][0]["status"], "returned")
         next(f for f in submission.fields if f.key == "resolution_number").value = "123/456"
@@ -118,6 +123,7 @@ class PermissionsTests(unittest.TestCase):
         docs = api.people("active", self.session)[0]["documents"]
         self.assertEqual([doc["id"] for doc in docs], ["doc"])
         self.assertEqual(store.field_value(docs[0]["fields"], "resolution_number"), "123/456")
+        self.assertEqual(docs[0]["template_key"], "notice")
         self.assertTrue(api.letters("doc", self.session).body.startswith(b"PK"))
         api.transition("doc", "print", self.session)
         self.assertEqual(api.people("history", self.session)[0]["documents"][0]["status"], "printed")

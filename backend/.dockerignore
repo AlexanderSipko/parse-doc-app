@@ -10,5 +10,10 @@
 **/*.private.*
 **/*.secret.*
 
-!app/letter.docx
-!app/letter_direct.docx
+!app/templates/
+!app/templates/catalog.json
+!app/templates/*.docx
+
+**/templates/~$*
+**/templates/*.private.docx
+**/templates/*.local.docx

@@ -20,6 +20,40 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
 
   // Scroll only the document panel, using the rendered box after zoom and layout.
   const viewerPages = useRef(null);
+  const drag = useRef(null);
+
+  function startPan(event) {
+    // Leave text selection, sheet controls and native touch scrolling alone.
+    if (event.pointerType !== 'mouse' || event.button !== 0 || !event.target.closest('.page-frame')) return;
+    const viewer = event.currentTarget;
+    event.preventDefault();
+    viewer.setPointerCapture(event.pointerId);
+    drag.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      left: viewer.scrollLeft, top: viewer.scrollTop,
+    };
+    viewer.classList.add('panning');
+  }
+
+  function movePan(event) {
+    const start = drag.current;
+    if (start?.id !== event.pointerId) return;
+    if (!(event.buttons & 1)) return stopPan(event);
+    event.currentTarget.scrollTo({
+      left: start.left + start.x - event.clientX,
+      top: start.top + start.y - event.clientY,
+      behavior: 'instant',
+    });
+  }
+
+  function stopPan(event) {
+    if (drag.current?.id !== event.pointerId) return;
+    drag.current = null;
+    const viewer = event.currentTarget;
+    viewer.classList.remove('panning');
+    if (viewer.hasPointerCapture(event.pointerId)) viewer.releasePointerCapture(event.pointerId);
+  }
+
   useEffect(() => {
     const viewer = viewerPages.current;
     const region = viewer?.querySelector('.fieldbox.on');
@@ -97,7 +131,9 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
       <FileText size={38} />
       <b>Документ появится здесь</b>
       <span>Выберите файлы слева и запустите распознавание</span>
-    </div> : <div className="pages" ref={viewerPages}>
+    </div> : <div className="pages" ref={viewerPages}
+      onPointerDown={startPan} onPointerMove={movePan} onPointerUp={stopPan}
+      onPointerCancel={stopPan} onLostPointerCapture={stopPan}>
       {pages.map(page => <div className="page" key={page.page}>
         <div className="page-label">Страница {page.page} · {page.source}{current.layouts?.[page.sheet]?.split && current.layouts[page.sheet].split !== 'none' && ' · лист ' + page.sheet + ', часть ' + page.part}</div>
         {onCorrect && page.part === 1 && <SheetControls key={current.document_id + '-' + page.sheet}
@@ -105,7 +141,7 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
           sheet={page.sheet} layout={current.layouts?.[page.sheet]} busy={busy} onCorrect={onCorrect} />}
         <PageText key={current.document_id} page={page} />
         <RotatedPage page={page} zoom={zoom} degrees={angle(page) - (current.layouts?.[page.sheet]?.rotation ?? 0)}>
-          <img src={page.preview_data || preview} alt="Страница документа" />
+          <img draggable={false} src={page.preview_data || preview} alt="Страница документа" />
           {regions.filter(region => region.page === page.page).map(({ bbox }, index) => (
             <span key={index} className="fieldbox on" style={{
               left: `${bbox.x * 100}%`, top: `${bbox.y * 100}%`,
@@ -115,7 +151,7 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
         </RotatedPage>
       </div>)}
     </div>}
-    <footer><span><i /> Область выбранного поля</span><span>Координаты нормализованы 0–1</span></footer>
+    <footer><span><i /> Область выбранного поля</span><span>Зажмите левую кнопку мыши и двигайте документ</span></footer>
   </section>;
 }
 

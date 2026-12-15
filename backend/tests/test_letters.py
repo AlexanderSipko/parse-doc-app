@@ -60,6 +60,27 @@ class LetterTests(unittest.TestCase):
             with self.assertRaises(store.RegistryConflict):
                 export_letters(key)
 
+    def test_document_selection_and_mixed_archive(self):
+        from app.letter_catalog import DEFAULT_TEMPLATE
+        docs = lambda: {d["id"]: d for p in store.list_people() for d in p["documents"]}
+        self.assertEqual(docs()["a"]["template_key"], DEFAULT_TEMPLATE)
+        store.choose_template("a", "notice")
+        self.assertEqual(docs()["a"]["status"], "checked")
+        self.assertIn("УВЕДОМЛЕНИЕ О СЧЕТАХ", read_text(export_letters("a", "notice")))
+        with self.assertRaises(store.RegistryConflict):
+            export_letters("a", "letter")
+        with ZipFile(BytesIO(export_letters())) as archive:
+            texts = [read_text(archive.read(path)) for path in archive.namelist()]
+            self.assertTrue(any("Тест a" in text and "Количество счетов" in text for text in texts))
+            self.assertTrue(any("Тест b" in text and "Взыскатель" in text for text in texts))
+        store.transition_document("a", "print", 1)
+        self.assertEqual(docs()["a"]["template_key"], "notice")
+        with self.assertRaises(ValueError):
+            store.choose_template("b", "../notice")
+        for key in ("c", "d"):
+            with self.assertRaises(store.RegistryConflict):
+                store.choose_template(key, "letter")
+
     def test_both_templates_without_sd_date(self):
         from app.letters import DIRECT_TEMPLATE, FILTERS, letter_context
         doc = store.list_people("active")[0]["documents"][0]

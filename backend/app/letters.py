@@ -2,14 +2,14 @@
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
-from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from .letter_catalog import CATALOG, TEMPLATES
 from .registry_store import RegistryConflict, list_people
 from .word_template import WordTemplate
 
-DIRECT_TEMPLATE = Path(__file__).with_name("letter_direct.docx")
-TEMPLATE = Path(__file__).with_name("letter.docx")
+DIRECT_TEMPLATE = TEMPLATES / "letter_direct.docx"
+TEMPLATE = TEMPLATES / "letter.docx"
 
 
 def rubles(value):
@@ -37,7 +37,7 @@ def letter_context(document):
     return dict(fields=fields, accounts=accounts, document_id=document["id"], filename=document["filename"])
 
 
-def export_letters(document_id=None):
+def export_letters(document_id=None, expected_template=None):
     # One snapshot for the whole archive. Archived documents are excluded by active.
     documents = [
         doc for person in list_people("active") for doc in person["documents"]
@@ -51,7 +51,15 @@ def export_letters(document_id=None):
         context = letter_context(doc)
         # Older mode 1 records were captured with the complete form.
         direct = doc["mode"] == 1 and "incoming_number" in context["fields"]
-        path = DIRECT_TEMPLATE if direct else TEMPLATE
+        key = doc["template_key"]
+        if key not in CATALOG:
+            raise RegistryConflict("Сохранённый шаблон удалён. Выберите другой шаблон в карточке.")
+        if expected_template is not None and key != expected_template:
+            raise RegistryConflict("Шаблон изменился. Обновите реестр и проверьте выбор.")
+        path = TEMPLATES / f"{key}.docx"
+        direct_path = TEMPLATES / f"{key}_direct.docx"
+        if direct and direct_path.is_file():
+            path = direct_path
         if path not in templates:
             templates[path] = WordTemplate(path, FILTERS)
         return templates[path].render(context)

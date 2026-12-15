@@ -323,3 +323,7 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
 .zoom input[type="range"] { width: clamp(80px, 9vw, 155px); accent-color: var(--color-action-strong); cursor: pointer }
 .zoom .reset-zoom { width: auto; padding: 0 9px; color: var(--color-action-strong); font-weight: 600 }
 .zoom span { min-width: 42px; font-variant-numeric: tabular-nums }
+.page-frame { cursor: grab; user-select: none; -webkit-user-select: none }
+.pages.panning, .pages.panning * { cursor: grabbing }
+.letter-template { display: grid; gap: 5px; font-size: 13px; font-weight: 600; margin: 10px 0 }
+.letter-template select { min-width: 0; width: 100%; padding: 8px; font: 15px Arial, sans-serif; color: var(--color-text); border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface) }

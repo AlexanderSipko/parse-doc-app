@@ -16,7 +16,7 @@ from .word_template import DOCX_TYPE
 from .sessions import SessionCookie
 from .subjects import SUBJECTS
 from .registry_validation import DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account
-from .registry_store import RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
+from .registry_store import choose_template, RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
 
 router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
 
@@ -206,11 +206,26 @@ def workbook_response(kind, ids):
         headers={"Content-Disposition": f'attachment; filename="{kind}.xlsx"'},
     )
 
-@router.get("/letters")
-def letters(document_id: str | None = None, session: SessionCookie = None):
+class TemplateChoice(BaseModel):
+    key: str
+
+
+@router.post("/letters/{document_id}/template")
+def select_template(document_id: str, choice: TemplateChoice, session: SessionCookie = None):
     require_grant(session, "print")
     try:
-        content = export_letters(document_id)
+        return choose_template(document_id, choice.key)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except RegistryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/letters")
+def letters(document_id: str | None = None, session: SessionCookie = None, template: str | None = None):
+    require_grant(session, "print")
+    try:
+        content = export_letters(document_id, template)
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except (TemplateError, InvalidOperation, ValueError, BadZipFile, ExpatError, OSError) as exc:

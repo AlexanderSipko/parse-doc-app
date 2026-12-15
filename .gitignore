@@ -55,7 +55,12 @@ __pycache__/
 node_modules/
 .venv/
 
-!/backend/app/letter.docx
-!/backend/app/letter_direct.docx
+!/backend/app/templates/
+!/backend/app/templates/catalog.json
+!/backend/app/templates/*.docx
 
 !/frontend/src/logo.svg
+
+**/templates/~$*
+**/templates/*.private.docx
+**/templates/*.local.docx
