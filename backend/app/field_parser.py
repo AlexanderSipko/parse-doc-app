@@ -3,8 +3,7 @@
 import re
 from typing import Any
 
-from .extractors.account_amount import AccountAmountExtractor
-from .extractors.account_number import AccountNumberExtractor, ACCOUNT_NUMBER, PAYMENT, in_payment_section
+from .extractors.account_number import AccountNumberExtractor, ACCOUNT_NUMBER, PAYMENT
 from .extractors.bank import BankExtractor
 from .extractors.bik import BikExtractor
 from .extractors.currency import CurrencyExtractor
@@ -24,10 +23,8 @@ from .extractors.enforcement_subject import EnforcementSubjectExtractor
 from .extractors.resolution_title import ResolutionTitleExtractor
 from .parse_context import AccountContext, DocumentContext, ExtractionContext
 
-ACCOUNT_SECTION_END = re.compile(
-    r"\b(?:ПОСТАНОВИЛ[АИ]?|На основании|УСТАНОВИЛ[АИ]?)\b", re.I,
-)
-ACCOUNT_CONTEXT_LENGTH = 220
+PROPERTY = re.compile(r"\bимуществ[оа]\s+должника\b", re.I)
+ORDER = re.compile(r"\bПОСТАНОВИЛ[АИ]?\b\s*:?", re.I)
 
 
 class DocumentParser:
@@ -44,42 +41,42 @@ class DocumentParser:
     )
     account_number = AccountNumberExtractor()
     account_extractors = (
-        account_number, BankExtractor(), AccountAmountExtractor(), BikExtractor(), CurrencyExtractor(),
+        account_number, BankExtractor(), BikExtractor(), CurrencyExtractor(),
     )
 
     def parse(self, document: DocumentContext) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         text = document.text
-        context = ExtractionContext(document, text)
+        rows = tuple(self._account_contexts(text))
+        context = ExtractionContext(document, text, account_rows=rows)
         fields = [extractor.extract(context) for extractor in self.document_extractors]
         accounts = []
-        for index, account in enumerate(self._account_contexts(document)):
+        seen = set()
+        for account in rows:
+            number = "".join(account.number_match[1].split())
+            if number in seen:
+                continue
+            seen.add(number)
             account_context = ExtractionContext(document, text, account)
             accounts.append({
-                "index": index,
+                "index": len(accounts),
                 "fields": [extractor.extract(account_context) for extractor in self.account_extractors],
             })
         return fields, accounts
 
-    def _account_contexts(self, document: DocumentContext):
-        seen = set()
-        payment_section = False
-        for page_text, page_offset in document.page_texts():
-            candidates = self.account_number.find_candidates(page_text, payment_section=payment_section)
-            payment_section = in_payment_section(page_text, payment_section)
-            for index, match in enumerate(candidates):
-                number = "".join(match[1].split())
-                if number in seen:
-                    continue
-                seen.add(number)
-
-                # Do not read an amount or BIK from the next account.
-                next_index = index + 1
-                end = candidates[next_index].start() if next_index < len(candidates) else len(page_text)
-                tail = page_text[match.end():min(end, match.end() + ACCOUNT_CONTEXT_LENGTH)]
-                tail = ACCOUNT_SECTION_END.split(tail, maxsplit=1)[0]
-                # Even a rejected payee account must terminate the current row.
-                for boundary in (PAYMENT, ACCOUNT_NUMBER):
-                    stop = boundary.search(tail)
-                    if stop:
-                        tail = tail[:stop.start()]
-                yield AccountContext(match, page_text, page_offset, tail, len(candidates) == 1)
+    def _account_contexts(self, text):
+        # Slice the complete corpus once. A row can continue on the next page.
+        start = PROPERTY.search(text)
+        end = ORDER.search(text)
+        if not start or not end or start.end() >= end.start():
+            return
+        block = text[start.end():end.start()]
+        candidates = self.account_number.find_candidates(block)
+        for index, match in enumerate(candidates):
+            stop = candidates[index + 1].start() if index + 1 < len(candidates) else len(block)
+            # Even a rejected payee account terminates the current debtor row.
+            for pattern in (PAYMENT, ACCOUNT_NUMBER):
+                boundary = pattern.search(block, match.end(), stop)
+                if boundary:
+                    stop = boundary.start()
+            tail = block[match.end():stop]
+            yield AccountContext(match, block, start.end(), tail, len(candidates) == 1)

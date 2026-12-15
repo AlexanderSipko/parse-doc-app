@@ -19,21 +19,15 @@ class AccountNumberExtractor(AccountFieldExtractor):
     def find_candidates(self, page_text: str, *, payment_section=False) -> list[re.Match[str]]:
         candidates = []
         cursor = 0
-        in_list = False
         for match in ACCOUNT_NUMBER.finditer(page_text):
             before = page_text[cursor:match.start()]
             cursor = match.end()
             payment_section = in_payment_section(before, payment_section)
-            in_list = in_list and bool(re.fullmatch(r"[\s,;№и]+", before, re.I))
             if re.search(r"\b(?:УИН|УИП|КБК|ИНН|ОГРН|корр?\.?\s*сч[её]т|к/с)\s*[:№]?\s*$", before, re.I):
                 continue
             if payment_section:
                 continue
-            after = page_text[match.end():match.end() + 45]
-            if (in_list or re.search(r"\bсч[её]т", before[-110:], re.I)
-                    or re.match(r"[,; ]*(?:валюта|БИК|сумма)", after, re.I)):
-                candidates.append(match)
-                in_list = True
+            candidates.append(match)
         return candidates
 
     def extract(self, context):

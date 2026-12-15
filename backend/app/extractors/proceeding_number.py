@@ -10,5 +10,5 @@ class ProceedingNumberExtractor(DocumentFieldExtractor):
         match = proceeding(context.text)
         if not match:
             return self.field(context)
-        number = "".join(match[1].split())
-        return self.field(context, number, match.span(1))
+        number = "".join(match["number"].upper().split())
+        return self.field(context, number, match.span("number"))

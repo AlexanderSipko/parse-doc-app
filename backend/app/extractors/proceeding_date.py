@@ -4,10 +4,10 @@ from .base import DocumentFieldExtractor
 
 class ProceedingDateExtractor(DocumentFieldExtractor):
     key = "proceeding_date"
-    label = "Дата ИП"
+    label = "Дата ИП / СД"
 
     def extract(self, context):
         match = proceeding(context.text)
-        if match and match[2]:
-            return self.field(context, match[2], match.span(2))
+        if match and match["date"]:
+            return self.field(context, match["date"], match.span("date"))
         return self.field(context)

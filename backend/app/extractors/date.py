@@ -1,6 +1,4 @@
-import re
-
-from ..fssp_context import DATE, HEADER, letterhead
+from ..fssp_context import HEADER, letterhead
 from .base import DocumentFieldExtractor
 
 
@@ -10,5 +8,5 @@ class ResolutionDateExtractor(DocumentFieldExtractor):
 
     def extract(self, context):
         header = letterhead(context.text)
-        match = HEADER.search(header) or re.search(rf"\b({DATE})\b", header)
+        match = HEADER.search(header)
         return self.result(context, match)

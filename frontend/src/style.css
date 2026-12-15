@@ -318,3 +318,8 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
   font: 16px/1.3 Arial, sans-serif; color: var(--color-text); background: transparent;
   border: 0; border-bottom: 1px solid var(--color-border); field-sizing: content; min-height: 2.6em;
 }
+.viewer .toolbar { flex-wrap: wrap; height: auto; gap: 6px }
+.viewer .zoom { flex-wrap: wrap }
+.zoom input[type="range"] { width: clamp(80px, 9vw, 155px); accent-color: var(--color-action-strong); cursor: pointer }
+.zoom .reset-zoom { width: auto; padding: 0 9px; color: var(--color-action-strong); font-weight: 600 }
+.zoom span { min-width: 42px; font-variant-numeric: tabular-nums }

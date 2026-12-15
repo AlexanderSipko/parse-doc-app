@@ -66,6 +66,7 @@ class ExtractionContext:
     document: DocumentContext
     document_text: str
     account: AccountContext | None = None
+    account_rows: tuple[AccountContext, ...] = ()
 
     @property
     def text(self) -> str:

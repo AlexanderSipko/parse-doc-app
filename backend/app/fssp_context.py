@@ -6,12 +6,13 @@ from .parsing_rules import DEBTOR_PERSON
 
 DATE = r"\d{2}[./-]\d{2}[./-]\d{4}"
 NUMBER = r"\d{1,10}\s*/\s*\d{2,4}\s*/\s*\d{1,12}"
-IP = rf"{NUMBER}\s*[-–—‑]\s*И\s*П\b"
+PROCEEDING_SUFFIX = r"\s*[-–—‑]\s*(?:И\s*П|С\s*Д)\b"
+IP = rf"{NUMBER}{PROCEEDING_SUFFIX}"
 FROM = r"(?:от|or|oт|оt|ot)"
 SIGN = r"(?:№|N[oо]?\.?)"
 # OCR may join the preposition to the date. Keep the date and number spans separate.
 HEADER = re.compile(
-    rf"\b(?:{FROM}\s*)?({DATE})\s*[,;]?\s*{SIGN}\s*({NUMBER}|\d{{8,}})(?![\d/]|\s*[-–—‑]\s*И\s*П)", re.I
+    rf"\b(?:{FROM}\s*)?({DATE})\s*[,;]?\s*{SIGN}\s*({NUMBER}|\d{{8,}})(?![\d/]|{PROCEEDING_SUFFIX})", re.I
 )
 
 
@@ -21,16 +22,17 @@ def introduction(text):
 
 def letterhead(text):
     return re.split(
-        r"пристав[- ]исполнитель|производств\w*\s*№|исполнительного\s+производства|\bдолжник\w*\b|\bв\s+отношении\b",
+        r"судебный\s+пристав\b|пристав[- ]исполнитель|производств\w*\s*№|исполнительного\s+производства|\bдолжник\w*\b|\bв\s+отношении\b",
         introduction(text)[:1800], 1, flags=re.I,
     )[0]
 
 
 def proceeding(text):
     section = introduction(text)
-    # Prefer the production named after the bailiff, before cited writs.
-    for prefix in (rf"\bпроизводств\w*\s*{SIGN}?\s*", r"\b"):
-        match = re.search(rf"{prefix}({IP})(?:\s*,?\s*{FROM}\s+({DATE}))?", section, re.I)
+    # Match the two fields together, so dates after the number cannot be borrowed.
+    pair = rf"(?:(?:{FROM}\s*)?(?P<date>{DATE})\s*(?:г\.?)?\s*[,;]?\s*)?{SIGN}?\s*(?P<number>{IP})"
+    for prefix in (r"\bпроизводств\w*\s*[:№]?\s*", r"\b"):
+        match = re.search(prefix + pair, section, re.I)
         if match:
             return match
 

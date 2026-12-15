@@ -1,22 +1,18 @@
-import re
-
-from ..parsing_rules import RUBLES, money_result
+from ..parse_context import ExtractionContext
+from .account_amount import AccountAmountExtractor
 from .base import DocumentFieldExtractor
 
 
 class EnforcementAmountExtractor(DocumentFieldExtractor):
-    key = 'amount'
-    label = 'Сумма взыскания'
+    key = "amount"
+    label = "Сумма взыскания"
+    row_amount = AccountAmountExtractor()
 
     def extract(self, context):
-        # The initial principal and the final debt including fees can differ.
-        for prefix in (
-            r"подлежащ\w*\s+взысканию.{0,180}?составляет",
-            r"сумма\s+(?:долга|задолженности)|сумма\s+(?:обращения\s+)?взыскания|на\s+общую\s+сумму",
-            r"предмет\s+исполнения.{0,350}?в\s+размере",
-            r"составляет|в\s+размере",
-        ):
-            match = re.search(rf"(?:{prefix})\s*[:=]?\s*{RUBLES}", context.text, re.I | re.S)
-            if match:
-                return money_result(self, context, match)
+        # The debt is repeated per account. Keep the first amount and its exact region.
+        for row in context.account_rows:
+            scope = ExtractionContext(context.document, context.document_text, row)
+            amount = self.row_amount.extract(scope)
+            if amount["value"]:
+                return {**amount, "label": self.label}
         return self.field(context)

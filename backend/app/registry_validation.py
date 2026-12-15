@@ -36,8 +36,14 @@ def valid_date(value: str) -> bool:
         return False
 
 
+def optional_proceeding_date(number):
+    return bool(re.search(r"С\s*Д\s*$", number or "", re.I))
+
+
 def invalid_mask_keys(values: dict[str, str]) -> list[str]:
-    invalid = [key for key in DATE_FIELDS if key in values and not valid_date(values[key])]
+    invalid = [key for key in DATE_FIELDS if key in values and not valid_date(values[key])
+               and not (key == "proceeding_date" and not values[key]
+                        and optional_proceeding_date(values.get("proceeding_number")))]
     invalid.extend(key for key in AMOUNT_FIELDS if key in values and not re.fullmatch(r"[0-9]+\.[0-9]{2}", values[key]))
     if values.get("birth_date") and not valid_date(values["birth_date"]):
         invalid.append("birth_date")

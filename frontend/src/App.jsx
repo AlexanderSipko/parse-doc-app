@@ -13,7 +13,7 @@ import Login from './Login.jsx';
 import { AccountCard, BlockSummary, Field, canConfirmField, groupFieldRows } from './ReviewFields.jsx';
 import { ACCEPTED_DOCUMENTS, APP_NAME, APP_SUBTITLE, FORM_WIDTH } from './config.js';
 import { downloadReview, recognizeDocuments } from './documentApi.js';
-import { switchDebtorType, formField, editField, prepareAccount, prepareReview, sectionsFor } from './reviewSchema.js';
+import { updateReviewField, switchDebtorType, formField, editField, prepareAccount, prepareReview, sectionsFor } from './reviewSchema.js';
 
 export default function App() {
   const [session, setSession] = useState(undefined);
@@ -107,9 +107,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
   }
 
   function updateField(key, change) {
-    setResults(rows => rows.map((row, i) => i === selected ? {
-      ...row, fields: row.fields.map(field => field.key === key ? change(field) : field),
-    } : row));
+    setResults(rows => rows.map((row, i) => i === selected ? updateReviewField(row, key, change) : row));
   }
 
   function changeDebtorType(type) {

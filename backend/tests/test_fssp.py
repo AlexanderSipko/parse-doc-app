@@ -53,7 +53,7 @@ class FsspTests(unittest.TestCase):
 
     def test_header(self):
         fields, _ = parse("or 01.02.2025 № 77001/25/12345 Постановление о наложении ареста 01.02.2025 "
-                          "исполнительного производства № 123 / 24 / 77001 – ИП от 12.03.2024, "
+                          "исполнительного производства от 12.03.2024 № 123 / 24 / 77001 – ИП от 11.01.2019, "
                           "предмет исполнения: Административный штраф в размере: 300 р. "
                           "в отношении должника: Иванов А. В. УСТАНОВИЛ: "
                           "сумма задолженности, подлежащая взысканию с должника, составляет 500,00 руб.")
@@ -62,7 +62,7 @@ class FsspTests(unittest.TestCase):
         self.assertEqual(fields["proceeding_date"]["value"], "12.03.2024")
         self.assertEqual(fields["resolution_title"]["value"], "Постановление о наложении ареста")
         self.assertEqual(fields["enforcement_subject"]["value"], "Административный штраф")
-        self.assertEqual(fields["amount"]["value"], "500,00 руб.")
+        self.assertIsNone(fields["amount"]["value"])
         self.assertEqual(fields["debtor"]["value"], "Иванов А. В.")
 
     def test_header_with_joined_date(self):
@@ -82,17 +82,17 @@ class FsspTests(unittest.TestCase):
         self.assertIsNone(fields["document_number"]["value"])
 
     def test_accounts(self):
-        _, accounts = parse(
-            "Банковские счета: 40817 810 000000000001, БИК 123456789, сумма 100 р. "
+        fields, accounts = parse(
+            "Имущество должника: Банковские счета: 40817 810 000000000001, БИК 123456789, сумма 100 р. "
             "40820810000000000002, валюта по ОКВ 810, сумма 200 р. "
             "счет 40702810000000000003, сумма 300 р. УИН 40817810000000000004, БИК 000000001 "
             "счет получателя 40817810000000000005, сумма 400 р.",
-            "40817810000000000006, БИК 123456789 счета должника 40817810000000000001",
+            "40817810000000000006, БИК 123456789 счета должника 40817810000000000001 ПОСТАНОВИЛ:",
         )
         self.assertEqual(len(accounts), 3)
         self.assertEqual(accounts[0]["account_number"]["value"], "40817810000000000001")
-        self.assertEqual(accounts[0]["amount"]["value"], "100 р.")
-        self.assertEqual(accounts[1]["amount"]["value"], "200 р.")
+        self.assertEqual(fields["amount"]["value"], "100 р.")
+        self.assertNotIn("amount", accounts[1])
         self.assertIsNone(accounts[1]["bik"]["value"])
 
     def test_unlabelled_birthday(self):
@@ -103,14 +103,13 @@ class FsspTests(unittest.TestCase):
         self.assertIsNone(fields["birth_date"]["value"])
 
     def test_kopecks(self):
-        fields, accounts = parse("Сумма взыскания: 1 000 руб. 07 коп. Счет 40817810000000000001, сумма 500 р. 3 к.")
-        self.assertEqual(fields["amount"]["value"], "1 000,07 руб.")
-        self.assertEqual(accounts[0]["amount"]["value"], "500,03 руб.")
+        fields, accounts = parse("Сумма взыскания: 1 000 руб. 07 коп. Имущество должника: Счет 40817810000000000001, сумма 500 р. 3 к. ПОСТАНОВИЛ:")
+        self.assertEqual(fields["amount"]["value"], "500,03 руб.")
 
     def test_explicit_account_with_unusual_prefix(self):
         _, accounts = parse("Имущество должника: банковские счета: 40702 810 000000000003, "
                             "валюта по ОКВ 810, БИК 012345678, сумма 250 р. "
-                            "счет банка получателя 40102810000000000001")
+                            "счет банка получателя 40102810000000000001 ПОСТАНОВИЛ:")
         self.assertEqual([a["account_number"]["value"] for a in accounts], ["40702810000000000003"])
 
     def test_company_debtor(self):
@@ -164,7 +163,7 @@ class FsspTests(unittest.TestCase):
 
     def test_department_address_stops_before_bailiff(self):
         address = "000001, г. Москва, ул. Примерная, д.5Б, с.8"
-        fields, _ = parse(f"Тестовый ОСП (Код по ВКСП: 00001), адрес подразделения: {address}, "
+        fields, _ = parse(f"Судебный пристав-исполнитель Тестовый ОСП (Код по ВКСП: 00001), адрес подразделения: {address}, "
                           "Иванов Иван Иванович, рассмотрев материалы исполнительного производства "
                           "в отношении должника: ООО «Пример», адрес должника: другой адрес")
         self.assertEqual(fields["osp_address"]["value"], address)
@@ -172,42 +171,32 @@ class FsspTests(unittest.TestCase):
         fields, _ = parse("Должник: ООО «Пример», адрес должника: г. Москва")
         self.assertIsNone(fields["osp_address"]["value"])
 
-    def test_letterhead_wins_over_bailiff_details(self):
-        name = "Тестовый ОСП ГУФССП России по г. Москве"
-        address = "ул. Примерная, д. 5Б, г. Москва, 000001"
-        lines = [
-            ("Главное управление Федеральной службы судебных приставов по г.", .01, .05),
-            ("Hil ll | | | ill {ll HII | |", .01, .71),
-            ("Москве", .03, .25),
-            (name, .05, .12), ("000001234/0001-2", .05, .72),
-            (address, .07, .14), ("от 15.03.2024 № 00001/24/1234567", .09, .14),
-            ("Судебный пристав-исполнитель Другой ОСП (код 123), адрес подразделения: другой адрес;", .22, .05),
-        ]
-        words = [{"text": token, "bbox": {"x": x + .04 * i, "y": y, "width": .035, "height": .012}}
-                 for line, y, x in lines for i, token in enumerate(line.split())]
-        fields, _ = DocumentParser().parse(DocumentContext([{"page": 1, "words": words}]))
-        heading = "Главное управление Федеральной службы судебных приставов по г. Москве"
-        for key, value, y in (("osp_name", heading + " " + name, .01), ("osp_address", address, .07)):
-            field = next(f for f in fields if f["key"] == key)
-            self.assertEqual(field["value"], value)
-            box = field["regions"][0]["bbox"]
-            self.assertEqual(box["y"], y)
-            for region in field["regions"]:
-                self.assertLess(region["bbox"]["x"] + region["bbox"]["width"], .7)
-        osp = next(f for f in fields if f["key"] == "osp_name")
-        self.assertEqual([r["bbox"]["y"] for r in osp["regions"]], [.01, .03, .05])
+    def test_officer_details_only(self):
+        heading = "Главное управление Тестовый ОСП ул. Первая, 2 "
+        fields, _ = parse(heading)
+        self.assertIsNone(fields["osp_name"]["value"])
+        self.assertIsNone(fields["osp_address"]["value"])
+        fields, _ = parse(heading, "Судебный пристав Другой ОСП по г. Москве (Код 123), адрес подразделения: ул. Новая, 1;")
+        self.assertEqual(fields["osp_name"]["value"], "Другой ОСП по г. Москве")
+        self.assertEqual(fields["osp_name"]["regions"][0]["page"], 2)
+        self.assertEqual(fields["osp_address"]["value"], "ул. Новая, 1")
 
-    def test_flattened_osp_header(self):
-        fields, _ = parse("Главное управление Федеральной службы судебных приставов по г. Москве "
-                          "Тестовый ОСП ГУФССП России по г. Москве ул. Примерная, д. 5Б, г. Москва, 000001 "
-                          "от 15.03.2024 № 00001/24/1234567 Тел. +7")
-        self.assertEqual(fields["osp_name"]["value"],
-                         "Главное управление Федеральной службы судебных приставов по г. Москве "
-                         "Тестовый ОСП ГУФССП России по г. Москве")
-        self.assertEqual(fields["osp_address"]["value"], "ул. Примерная, д. 5Б, г. Москва, 000001")
+    def test_sd_dates(self):
+        fields, _ = parse("01.01.2020 от 15.03.2024 № 123/24/00001-СД от 12.01.2000")
+        self.assertIsNone(fields["date"]["value"])
+        self.assertIsNone(fields["document_number"]["value"])
+        self.assertEqual(fields["proceeding_number"]["value"], "123/24/00001-СД")
+        self.assertEqual(fields["proceeding_date"]["value"], "15.03.2024")
+        for suffix in ("СД", "ИП"):
+            fields, _ = parse(f"Материалы производства № 123/24/00001-{suffix} от 12.01.2000")
+            self.assertIsNone(fields["proceeding_date"]["value"])
 
-    def test_barcode_noise_excluded_from_name_and_highlight(self):
-        name = "Тестовый ОСП ГУФССП России по г. Москве"
-        fields, _ = parse(name + " Hil ll | | | ill {ll HII | |")
-        self.assertEqual(fields["osp_name"]["value"], name)
-        self.assertAlmostEqual(fields["osp_name"]["regions"][0]["bbox"]["width"], len(name.split()) / 100)
+    def test_property_boundaries_and_first_amount(self):
+        outside = "Счет 40817810000000000000, сумма 99 руб."
+        for source in (outside, outside + " ПОСТАНОВИЛ:", "Имущество должника " + outside):
+            self.assertEqual(parse(source)[1], [])
+        fields, accounts = parse(outside + " Имущества должника: 40817810000000000001,",
+            "сумма 10 руб. 40817810000000000002, сумма 10 руб. ПОСТАНОВИЛ: " + outside)
+        self.assertEqual(len(accounts), 2)
+        self.assertEqual(fields["amount"]["value"], "10 руб.")
+        self.assertEqual(fields["amount"]["regions"][0]["page"], 2)

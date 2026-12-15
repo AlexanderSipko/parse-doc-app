@@ -60,6 +60,17 @@ class LetterTests(unittest.TestCase):
             with self.assertRaises(store.RegistryConflict):
                 export_letters(key)
 
+    def test_both_templates_without_sd_date(self):
+        from app.letters import DIRECT_TEMPLATE, FILTERS, letter_context
+        doc = store.list_people("active")[0]["documents"][0]
+        context = letter_context(doc)
+        fields = context["fields"]
+        fields.update(proceeding_number="123/25/001-СД", incoming_number="123", osp_address="Адрес ОСП")
+        fields.pop("proceeding_date")
+        for path in (TEMPLATE, DIRECT_TEMPLATE):
+            text = read_text(WordTemplate(path, FILTERS).render(context))
+            self.assertIn("123/25/001-СД сообщаем", text)
+
     def test_split_word_runs(self):
         template = WordTemplate(TEMPLATE, {})
         template.parts["word/document.xml"] = (

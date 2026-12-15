@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, ZoomIn, ZoomOut } from 'lucide-react';
 import { VIEWER_ZOOM } from './config.js';
 import PageText from './PageText.jsx';
@@ -27,9 +27,11 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
 
     const viewport = viewer.getBoundingClientRect();
     const box = region.getBoundingClientRect();
-    if (box.top >= viewport.top && box.bottom <= viewport.bottom) return;
+    if (box.top >= viewport.top && box.bottom <= viewport.bottom &&
+        box.left >= viewport.left && box.right <= viewport.right) return;
 
     viewer.scrollTo({
+      left: viewer.scrollLeft + box.left - viewport.left - (viewer.clientWidth - box.width) / 2,
       top: viewer.scrollTop + box.top - viewport.top - (viewer.clientHeight - box.height) / 2,
       behavior: 'smooth',
     });
@@ -44,10 +46,34 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
   ];
   const regions = showMarkup ? fields.find(field => field.key === active)?.regions ?? [] : [];
 
-  function changeZoom(direction) {
-    const { min, max, step } = VIEWER_ZOOM;
-    setZoom(value => Math.max(min, Math.min(max, value + direction * step)));
+  // Keep the same point of the visible sheet in view while magnifying it.
+  const anchor = useRef(null);
+  function changeZoom(next) {
+    const value = Math.max(VIEWER_ZOOM.min, Math.min(VIEWER_ZOOM.max, Math.round(next * 100) / 100));
+    if (value === zoom) return;
+    const viewer = viewerPages.current;
+    if (viewer) {
+      const area = viewer.getBoundingClientRect();
+      const x = area.left + viewer.clientWidth / 2;
+      const y = area.top + viewer.clientHeight / 2;
+      for (const frame of viewer.querySelectorAll('.page-frame')) {
+        const box = frame.getBoundingClientRect();
+        if (box.top > y || box.bottom < y) continue;
+        anchor.current = { frame, x, y, fx: (x - box.left) / box.width, fy: (y - box.top) / box.height };
+        break;
+      }
+    }
+    setZoom(value);
   }
+
+  useLayoutEffect(() => {
+    const point = anchor.current;
+    if (!point) return;
+    anchor.current = null;
+    const box = point.frame.getBoundingClientRect();
+    viewerPages.current?.scrollBy(box.left + point.fx * box.width - point.x,
+      box.top + point.fy * box.height - point.y);
+  }, [zoom]);
 
   return <section className="viewer">
     <div className="toolbar">
@@ -57,9 +83,14 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
           onClick={() => setShowMarkup(value => !value)}>
           Подсветка: {showMarkup ? 'вкл.' : 'выкл.'}
         </button>
-        <button type="button" aria-label="Уменьшить" onClick={() => changeZoom(-1)}><ZoomOut /></button>
+        <button type="button" disabled={zoom <= VIEWER_ZOOM.min} aria-label="Уменьшить" onClick={() => changeZoom(zoom - VIEWER_ZOOM.step)}><ZoomOut /></button>
+        <input type="range" min={VIEWER_ZOOM.min * 100} max={VIEWER_ZOOM.max * 100}
+          step={VIEWER_ZOOM.step * 100} value={Math.round(zoom * 100)} aria-label="Масштаб документа в процентах"
+          onChange={event => changeZoom(Number(event.target.value) / 100)} />
         <span>{Math.round(zoom * 100)}%</span>
-        <button type="button" aria-label="Увеличить" onClick={() => changeZoom(1)}><ZoomIn /></button>
+        <button type="button" disabled={zoom >= VIEWER_ZOOM.max} aria-label="Увеличить" onClick={() => changeZoom(zoom + VIEWER_ZOOM.step)}><ZoomIn /></button>
+        <button type="button" className="reset-zoom" title="Сбросить масштаб до 100%"
+          aria-label="Сбросить масштаб до 100%" onClick={() => changeZoom(1)}>100%</button>
       </div>
     </div>
     {!current ? <div className="empty">

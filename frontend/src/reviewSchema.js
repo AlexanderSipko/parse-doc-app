@@ -11,8 +11,8 @@ export const reviewSections = [
     { key: 'incoming_number', label: 'Входящий номер в СЭД', directOnly: true },
     { key: 'resolution_date', row: 'resolution', label: 'Дата постановления', type: 'date', legacyKey: 'date' },
     { key: 'resolution_number', row: 'resolution', label: 'Номер постановления', legacyKey: 'document_number' },
-    { key: 'proceeding_number', row: 'proceeding', label: 'Номер ИП' },
-    { key: 'proceeding_date', row: 'proceeding', label: 'Дата ИП', type: 'date' },
+    { key: 'proceeding_number', row: 'proceeding', label: 'Номер ИП / СД' },
+    { key: 'proceeding_date', row: 'proceeding', label: 'Дата ИП / СД', type: 'date' },
     { key: 'osp_name', label: 'Наименование ОСП' },
     { key: 'osp_address', label: 'Адрес ОСП', directOnly: true },
   ] },
@@ -101,6 +101,20 @@ export function switchDebtorType(row, type) {
   };
 }
 
+function dateIsOptional(fields) {
+  const number = fields?.find(field => field.key === 'proceeding_number')?.value;
+  return /С\s*Д\s*$/iu.test(number ?? '');
+}
+
+export function updateReviewField(row, key, change) {
+  const fields = row.fields.map(field => field.key === key ? change(field) : field);
+  if (key === 'proceeding_number') {
+    const date = fields.findIndex(field => field.key === 'proceeding_date');
+    if (date >= 0) fields[date] = { ...fields[date], optional: dateIsOptional(fields) };
+  }
+  return { ...row, fields };
+}
+
 export function sectionsFor(document) {
   const direct = document.mode === 1;
   const directKeys = new Set(document.direct_fields);
@@ -111,7 +125,10 @@ export function sectionsFor(document) {
         return field.key === identityField(document.debtor_type);
       }
       return direct ? directKeys.has(field.key) : !field.directOnly;
-    }).map(field => direct && field.directLabel ? { ...field, label: field.directLabel } : field),
+    }).map(field => {
+      if (field.key === 'proceeding_date') return { ...field, optional: dateIsOptional(document.fields) };
+      return direct && field.directLabel ? { ...field, label: field.directLabel } : field;
+    }),
   })).filter(section => section.fields.length);
 }
 

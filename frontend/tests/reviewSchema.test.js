@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { switchDebtorType, prepareReview, editField, prepareAccount } from '../src/reviewSchema.js';
+import { sectionsFor, updateReviewField, switchDebtorType, prepareReview, editField, prepareAccount } from '../src/reviewSchema.js';
 
 const prepare = fields => prepareReview({ status: 'processed', fields, accounts: [] });
 
@@ -94,4 +94,17 @@ test('Direct debtor switch keeps edits and OCR regions, exports only the active 
   assert.equal(restored.fields[1].value, '0000000012');
   assert.ok(!JSON.stringify(restored).includes('1980-05-02'));
   assert.equal(switchDebtorType(restored, 'person').fields[1].value, '1980-05-02');
+});
+
+test('SD date is optional until the number changes to IP, in either route', () => {
+  for (const mode of [1, 2]) {
+    let doc = prepareReview({status: 'processed', mode, direct_fields: ['proceeding_date', 'proceeding_number'],
+      fields: [{key: 'proceeding_number', value: '1/24/12345-СД'}], accounts: []});
+    for (const [suffix, optional] of [['СД', true], ['ИП', false], ['сд', true]]) {
+      doc = updateReviewField(doc, 'proceeding_number', f => editField(f, '1/24/12345-' + suffix));
+      for (const fields of [doc.fields, sectionsFor(doc).flatMap(s => s.fields)]) {
+        assert.equal(fields.find(f => f.key === 'proceeding_date').optional, optional);
+      }
+    }
+  }
 });

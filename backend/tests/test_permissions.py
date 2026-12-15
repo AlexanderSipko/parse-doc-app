@@ -147,6 +147,19 @@ class PermissionsTests(unittest.TestCase):
                 api.submit(submission, self.session)
             self.assertIn("birth_date", invalid.exception.detail)
             next(f for f in submission.fields if f.key == "birth_date").value = "1980-02-29"
+            number = next(f for f in submission.fields if f.key == "proceeding_number")
+            date = next(f for f in submission.fields if f.key == "proceeding_date")
+            date.value, date.verified = "", False
+            number.value = "123/25/001-ИП"
+            with self.assertRaises(HTTPException) as missing:
+                api.submit(submission, self.session)
+            self.assertIn("proceeding_date", missing.exception.detail)
+            number.value = "123/25/001-СД"
+            date.value = "2025-02-31"
+            with self.assertRaises(HTTPException) as bad_date:
+                api.submit(submission, self.session)
+            self.assertIn("proceeding_date", bad_date.exception.detail)
+            date.value = ""
             saved = api.submit(submission, self.session)
             self.assertEqual(saved["status"], "checked" if mode == 1 else "verified")
         self.assertEqual(len(api.people("active", self.session)), 2)

@@ -15,7 +15,7 @@ from .letters import export_letters
 from .word_template import DOCX_TYPE
 from .sessions import SessionCookie
 from .subjects import SUBJECTS
-from .registry_validation import DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, valid_account
+from .registry_validation import DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account
 from .registry_store import RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
 
 router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
@@ -55,7 +55,8 @@ def submit(submission: ReviewSubmission, session: SessionCookie = None):
     accounts = [item.model_dump() for item in submission.accounts]
     required = DIRECT_FIELDS if submission.mode == 1 else REQUIRED_FIELDS
     required += ("client_inn" if submission.debtor_type == "company" else "birth_date",)
-    missing = [key for key in required if not field_value(fields, key)]
+    sd = optional_proceeding_date(field_value(fields, "proceeding_number"))
+    missing = [key for key in required if not (sd and key == "proceeding_date") and not field_value(fields, key)]
     if missing:
         raise HTTPException(422, f"Не заполнены обязательные поля: {', '.join(missing)}")
     keys = {item["key"] for item in fields}
