@@ -59,13 +59,13 @@ export default function OcrSettings() {
         {Object.entries(filters).map(([key, title]) =>
           <label key={key}><input type="checkbox" checked={values[key]}
             onChange={event => change(key, event.target.checked)} /> {title}</label>)}
-        <label>Порог OCR · {values.threshold}%
+        <label>Порог повторного OCR · {values.threshold}%
           <input type="range" min="1" max="100" value={values.threshold}
             disabled={!values.retry || values.profile === 'maximum'}
             onChange={event => change('threshold', Number(event.target.value))} />
         </label>
       </div>
-      <p>Если средняя уверенность Tesseract ниже порога, возможен один повтор. Этот показатель не гарантирует точность реквизитов.</p>
+      <p>Если средняя оценка страницы или оценка числа из трёх и более цифр с 6 или 8 ниже порога, возможен второй проход. Оценки отдельных полей могут остаться ниже порога.</p>
       <div className="ocr-options">
         <button type="button" className="primary" onClick={() => apply(false)}>Сохранить настройки</button>
         <button type="button" className="subtle" onClick={() => apply(true)}>Восстановить по умолчанию</button>

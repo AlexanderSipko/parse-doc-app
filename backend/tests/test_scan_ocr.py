@@ -48,3 +48,57 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
         self.assertEqual(result["pages"][0]["width"], 120)
         self.assertFalse(result["ocr_settings"]["retry"])
+
+    def test_six_eight_conflict_in_one_word_on_confident_page(self):
+        from app.parse_context import DocumentContext
+        from app.field_parser import DocumentParser
+        def tokens(number, confidence):
+            return [dict(text=text, confidence=confidence if i == 2 else .99,
+                         bbox=dict(x=.1*i, y=.1, width=.09, height=.02))
+                    for i, text in enumerate(["Имущество", "должника:", number, "ПОСТАНОВИЛ:"])]
+        first = tokens("40817810000000000006", .5)
+        second = tokens("40817810000000000008", .98)
+        image = Image.new("L", (200, 300), 255)
+        with patch("app.scan_ocr.run_tesseract", side_effect=[first, second]):
+            words, info = recognize(image)
+        self.assertEqual(info["digit_conflicts"], 1)
+        self.assertEqual(info["selected_attempt"], 1)
+        context = DocumentContext([{"page": 1, "words": words}])
+        fields, accounts = DocumentParser().parse(context)
+        number = next(f for f in accounts[0]["fields"] if f["key"] == "account_number")
+        self.assertEqual(number["value"], first[2]["text"])
+        warning = number["regions"][0]["digit_conflicts"][0]
+        self.assertEqual(warning["positions"], [19])
+        self.assertEqual(warning["alternative"], second[2]["text"])
+        with patch("app.scan_ocr.run_tesseract", return_value=first) as run:
+            recognize(image, OcrSettings(retry=False))
+            self.assertEqual(run.call_count, 1)
+
+    def test_different_rows_or_other_digits_are_not_equal(self):
+        from app.digit_review import flag_conflicts
+        box = dict(x=.1, y=.1, width=.2, height=.04)
+        selected = [dict(text="683", bbox=box)]
+        others = [dict(text="883", bbox=dict(box, y=.2)), dict(text="886", bbox=box)]
+        self.assertEqual(flag_conflicts(selected, others), 0)
+
+    def test_confidence_uses_only_words_of_extracted_value(self):
+        from app.parse_context import DocumentContext
+        from app.field_parser import DocumentParser
+        words = [
+            {"text": token, "confidence": score, "bbox": dict(x=i/10, y=0, width=.05, height=.02)}
+            for i, (token, score) in enumerate(zip(
+                "Должник: Иванов Иван Иванович, дата рождения: 12.03.1980".split(),
+                [.1, .9, .8, 1, .4, .45, 0],
+            ))
+        ]
+        def parse():
+            fields, _ = DocumentParser().parse(DocumentContext([{"page": 1, "words": words}]))
+            return {field["key"]: field["confidence"] for field in fields}
+
+        scores = parse()
+        self.assertEqual(scores["debtor"], .9)
+        self.assertEqual(scores["birth_date"], 0)
+        self.assertIsNone(scores["client_inn"])
+        for word in words:
+            del word["confidence"]
+        self.assertIsNone(parse()["debtor"])

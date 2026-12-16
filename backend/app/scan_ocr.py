@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from . import config
+from .digit_review import flag_conflicts, needs_digit_review
 from .ocr_settings import OcrSettings
 
 cv2.setNumThreads(1)
@@ -103,10 +104,14 @@ def recognize(original, settings=None):
         faint = np.ptp(np.percentile(sample, [1, 99])) < 110
         profile = "enhanced" if faint or min(gray.shape) < config.OCR_ENLARGE_BELOW else "standard"
     attempts = []
+    readings = []
+    digits_only = False
     best, score, selected = [], -1, 0
     for index in range(2):
         if index:
-            if not settings.retry or (profile != "maximum" and attempts[0]["confidence"] >= settings.threshold):
+            # A local discrepancy should not replace a high-confidence page.
+            digits_only = profile != "maximum" and attempts[0]["confidence"] >= settings.threshold
+            if not settings.retry or (digits_only and not needs_digit_review(best, settings.threshold)):
                 break
             if time.monotonic() >= deadline:
                 break
@@ -126,11 +131,13 @@ def recognize(original, settings=None):
             break
         finally:
             del image
+        readings.append(words)
         confidence = 100 * sum(w["confidence"] for w in words) / max(1, len(words))
         attempts.append({**info, "confidence": round(confidence, 2), "words": len(words)})
         # A nearly empty retry must not win just because a few words scored well.
         quality = confidence * math.log1p(len(words))
-        if quality > score:
+        if not digits_only and quality > score:
             best, score, selected = words, quality, index
-    return best, {"profile": profile, "language": config.TESSERACT_LANG,
+    conflicts = flag_conflicts(best, readings[1 - selected]) if len(readings) == 2 else 0
+    return best, {"digit_conflicts": conflicts, "profile": profile, "language": config.TESSERACT_LANG,
                   "attempts": attempts, "selected_attempt": selected + 1}

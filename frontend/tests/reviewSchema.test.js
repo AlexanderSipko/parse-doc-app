@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sectionsFor, updateReviewField, switchDebtorType, prepareReview, editField, prepareAccount } from '../src/reviewSchema.js';
+import { todayMoscow, parseIncomingPair, sectionsFor, updateReviewField, switchDebtorType, prepareReview, editField, prepareAccount } from '../src/reviewSchema.js';
 
 const prepare = fields => prepareReview({ status: 'processed', fields, accounts: [] });
 
@@ -13,7 +13,7 @@ test('The claimant is separate from the payment recipient', () => {
   assert.equal(result.fields.find(f => f.key === 'recipient_name').value, null);
 });
 
-test('27 required fields including one debtor identifier and repeating accounts', () => {
+test('28 required fields including one debtor identifier and repeating accounts', () => {
   const result = prepareReview({
     status: 'processed',
     fields: ['birth_year', 'resolution_title'].map(key => ({key, value: 'old'})),
@@ -21,7 +21,7 @@ test('27 required fields including one debtor identifier and repeating accounts'
       fields: [{key: 'account_number', value}, {key: 'amount', value: '100.00'}],
     })),
   });
-  assert.equal(result.fields.length, 27);
+  assert.equal(result.fields.length, 28);
   assert.ok(result.fields.every(field => !field.value));
   assert.deepEqual(result.accounts.map(a => a.fields.map(f => f.key)), [['account_number'], ['account_number']]);
 });
@@ -62,7 +62,7 @@ test('Direct company form places mandatory 10-digit INN after the name', () => {
 });
 
 test('Short form has only routing, debtor and debt fields, both forms start with the incoming number', () => {
-  const direct_fields = ['incoming_number', 'osp_code', 'osp_name', 'osp_address', 'resolution_number',
+  const direct_fields = ['incoming_number', 'incoming_date', 'osp_code', 'osp_name', 'osp_address', 'resolution_number',
     'resolution_date', 'proceeding_number', 'proceeding_date', 'client_full_name', 'client_inn', 'enforcement_amount'];
   const fields = [{key: 'debtor', value: 'Иванов Иван Иванович'}, {key: 'amount', value: '30 руб.'}];
   const result = prepareReview({status: 'processed', mode: 1, direct_fields, fields, accounts: []});
@@ -78,6 +78,7 @@ test('Short form has only routing, debtor and debt fields, both forms start with
   assert.equal(result.fields.find(f => f.key === 'enforcement_amount').label, 'Сумма долга');
   for (const row of [result, full]) {
     assert.equal(row.fields[0].key, 'incoming_number');
+    assert.equal(row.fields[1].key, 'incoming_date');
     assert.ok(row.fields.some(f => f.key === 'osp_address'));
     const code = row.fields.find(f => f.key === 'osp_code');
     assert.ok(editField(code, '01234').verified);
@@ -194,4 +195,15 @@ test('First recognition values survive directory, manual edits and deleted accou
   assert.equal(original.fields.resolution_number, '123');
   assert.deepEqual(original.accounts, ['001']);
   assert.ok(!('client_inn' in original.fields));
+});
+
+test('СЭД сохраняет нули, разделяет пару и запрещает будущую дату', () => {
+  const [number, date] = prepare([]).fields;
+  assert.ok(!date.verified && !date.value);
+  assert.ok(editField(number, '00-А/22').verified);
+  assert.ok(!editField(number, '00 22').verified);
+  assert.deepEqual(parseIncomingPair('00-12 от 29.02.2024'), { number: '00-12', date: '2024-02-29' });
+  assert.equal(parseIncomingPair('00-12 от 29.02.2025'), null);
+  assert.ok(editField(date, todayMoscow()).verified);
+  assert.ok(!editField(date, '9999-12-31').verified);
 });

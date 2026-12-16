@@ -8,7 +8,8 @@ export function configureSubjects(subjects) {
 
 export const reviewSections = [
   { title: 'Постановление и исполнительное производство', fields: [
-    { key: 'incoming_number', label: 'Входящий номер в СЭД' },
+    { key: 'incoming_number', label: 'Входящий номер в СЭД', row: 'incoming', mask: 'incomingNumber' },
+    { key: 'incoming_date', label: 'Дата регистрации в СЭД', row: 'incoming', type: 'date', mask: 'incomingDate' },
     { key: 'resolution_date', row: 'resolution', label: 'Дата постановления', type: 'date', legacyKey: 'date' },
     { key: 'resolution_number', row: 'resolution', label: 'Номер постановления', legacyKey: 'document_number' },
     { key: 'proceeding_number', row: 'proceeding', label: 'Номер ИП / СД' },
@@ -72,6 +73,7 @@ function formValue(value, type) {
 export function prepareField(definition, extracted) {
   const { key, label, type = 'string' } = definition;
   let value = formValue(extracted?.value, type);
+  if (key === 'account_number' && value) value = value.replace(/\s/g, '');
   // Keep unmatched OCR wording as evidence. Only catalogue values can be confirmed.
   if (type === 'select' && value) {
     const normalize = text => text.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
@@ -80,7 +82,7 @@ export function prepareField(definition, extracted) {
     value = option.value;
   }
   return {
-    status: 'not_found', regions: [], confidence: 0, verified: false, ...extracted,
+    status: 'not_found', regions: [], confidence: null, verified: false, ...extracted,
     key, label, type, optional: definition.optional, mask: definition.mask, value, extracted_value: extracted?.extracted_value ?? value,
   };
 }
@@ -182,7 +184,23 @@ const numeric = (format, description, pattern) => ({
   format, description, hint: description, inputMode: 'numeric', matches: value => pattern.test(value),
 });
 
+export function todayMoscow() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(new Date());
+}
+
+export function parseIncomingPair(value) {
+  const match = value.trim().match(/^(\S+)\s+(?:от\s*)?(\d{2})\.(\d{2})\.(\d{4})$/iu);
+  if (!match) return null;
+  const [, number, day, month, year] = match;
+  const date = [year, month, day].join('-');
+  return masks.date.matches(date) ? { number, date } : null;
+}
+
 const masks = {
+  incomingNumber: { format: 'Например, 12-345678', description: 'Свободный формат без пробелов. Сохраняйте ведущие нули.',
+    hint: 'Введите номер без пробелов', matches: value => /^\S+$/u.test(value) },
+  incomingDate: { format: 'ДД.ММ.ГГГГ', description: 'Сегодня или ранее по московскому времени.',
+    hint: 'Укажите дату не позднее сегодняшней', matches: value => masks.date.matches(value) && value <= todayMoscow() },
   osp: numeric('00000', '5 цифр', /^[0-9]{5}$/),
   account: numeric('20 цифр', 'Номер счёта из 20 цифр', /^\d{20}$/),
   bik: numeric('9 цифр', 'БИК из 9 цифр', /^\d{9}$/),
@@ -207,6 +225,7 @@ export function getFieldMask(field) {
 
 export function editField(field, value) {
   const mask = getFieldMask(field);
+  if (field.key === 'incoming_number') value = value.trim();
   if (mask?.inputMode === 'numeric') value = value.replace(/\s/g, '');
   const normalized = String(value ?? '').trim();
   const validChoice = field.type !== 'select' || subjectOptions.some(option => option.value === value);

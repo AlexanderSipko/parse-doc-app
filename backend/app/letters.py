@@ -1,11 +1,12 @@
 """Read-only exports of checked registry snapshots."""
+import re
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from .letter_catalog import CATALOG, TEMPLATES
-from .registry_store import RegistryConflict, list_people
+from .registry_store import RegistryConflict, letter_documents, field_value
 from .word_template import WordTemplate
 
 DIRECT_TEMPLATE = TEMPLATES / "letter_direct.docx"
@@ -23,7 +24,7 @@ FILTERS = dict(
 
 
 def letter_context(document):
-    """Map saved values to template variables without using raw OCR or profile data."""
+    """Map saved values to template variables and the verifier’s display name and login to Word variables."""
     fields = {f["key"]: f["value"] for f in document["fields"] if f.get("verified")}
     if not document["accounts"]:
         raise RegistryConflict("В документе нет счетов должника.")
@@ -34,15 +35,37 @@ def letter_context(document):
         if not number:
             raise RegistryConflict("Проверьте номера счетов перед формированием письма.")
         accounts.append(number)
-    return dict(fields=fields, accounts=accounts, document_id=document["id"], filename=document["filename"])
+    return dict(fields=fields, accounts=accounts, document_id=document["id"], filename=document["filename"],
+                verifier_name=document.get("verifier_name", ""), verifier_login=document.get("verifier_login", ""))
+
+
+def letter_filename(doc, used):
+    # Use a flat portable filename, even for incoming numbers containing slashes.
+    number = field_value(doc["fields"], "incoming_number")
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", number).strip(" .-")
+    stem = stem.encode("utf-8")[:230].decode("utf-8", errors="ignore").rstrip(" .")
+    if not stem:
+        stem = "letter-" + re.sub(r"[^a-zA-Z0-9_-]", "_", doc["id"][:12])
+    if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", stem.split(".")[0], re.I):
+        stem = "_" + stem
+    registered = field_value(doc["fields"], "incoming_date")
+    if registered and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", registered):
+        stem += "_" + ".".join(reversed(registered.split("-")))
+    name = stem + ".docx"
+    suffix = 1
+    while name.casefold() in used:
+        name = f"{stem}-{suffix:03d}.docx"
+        suffix += 1
+    used.add(name.casefold())
+    return name
 
 
 def export_letters(document_id=None, expected_template=None, ids=None):
-    # One snapshot for the whole archive. Archived documents are excluded by active.
-    documents = [
-        doc for person in list_people("active") for doc in person["documents"]
-        if doc["status"] == "checked" and (document_id is None or doc["id"] == document_id)
-    ]
+    return letter_download(document_id, expected_template, ids)[1]
+
+
+def letter_download(document_id=None, expected_template=None, ids=None):
+    documents = letter_documents(document_id)
     if ids is not None:
         documents = [doc for doc in documents if doc["id"] in ids]
         if len(documents) != len(ids):
@@ -69,11 +92,11 @@ def export_letters(document_id=None, expected_template=None, ids=None):
         return templates[path].render(context)
 
     if document_id is not None:
-        return render(documents[0])
+        return letter_filename(documents[0], set()), render(documents[0])
 
     output = BytesIO()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
-        for index, doc in enumerate(documents, 1):
-            # Never use user-provided paths or personal data in archive entry names.
-            archive.writestr(f"letter-{index:04d}.docx", render(doc))
-    return output.getvalue()
+        used = set()
+        for doc in documents:
+            archive.writestr(letter_filename(doc, used), render(doc))
+    return "letters.zip", output.getvalue()

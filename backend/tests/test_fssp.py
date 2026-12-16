@@ -103,6 +103,36 @@ class FsspTests(unittest.TestCase):
         self.assertNotIn("amount", accounts[1])
         self.assertIsNone(accounts[1]["bik"]["value"])
 
+    def test_birth_date_adjacent_lines(self):
+        for first, second in (
+            ("Дата рождения: 02.05.1985", "Должник: Иванов Иван Иванович"),
+            ("Должник: 02.05.1985 г.р.", "ФИО: Иванов Иван Иванович"),
+            ("Должник: 02.05.1985", "Иванов Иван Иванович"),
+            ("Должник: Иванов Иван Иванович", "02.05.1985 место рождения Тула"),
+            ("Должник: Иванов Иван Иванович, дата рождения:", "02. 05. 1985"),
+            ("Должник: Иванов Иван Иванович", "Дата рождения должника: 02.05.1985"),
+        ):
+            with self.subTest(first=first):
+                words = [{"text": token, "bbox": {"x": i / 10, "y": y, "width": .05, "height": .02}}
+                         for y, line in ((.1, first), (.13, second)) for i, token in enumerate(line.split())]
+                fields, _ = DocumentParser().parse(DocumentContext([{"page": 1, "words": words}]))
+                result = {f["key"]: f for f in fields}
+                self.assertEqual(result["debtor"]["value"], "Иванов Иван Иванович")
+                self.assertEqual(result["birth_date"]["value"], "02.05.1985")
+                self.assertEqual(result["birth_year"]["value"], "1985")
+                self.assertEqual(result["birth_date"]["regions"][0]["bbox"]["y"], .1 if "1985" in first else .13)
+
+    def test_nearby_dates_are_not_birthdays(self):
+        for text in (
+            "от 01.02.2025 № 77001/25/12345 Должник: Иванов Иван Иванович",
+            "Взыскатель: Петров Пётр Петрович, дата рождения: 12.12.1980 Должник: Иванов Иван Иванович",
+            "Должник: Иванов Иван Иванович 12.03.2024 № 123/24/77001-ИП",
+            "Должник: Иванов Иван Иванович, взыскатель: Петров Пётр Петрович 12.12.1980 г.р.",
+            "Дата рождения: 31.02.1980 Должник: Иванов Иван Иванович",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(parse(text)[0]["birth_date"]["value"])
+
     def test_unlabelled_birthday(self):
         fields, _ = parse("Должник: Иванов Иван Иванович, 02.05.1985, место рождения Тула")
         self.assertEqual(fields["birth_date"]["value"], "02.05.1985")

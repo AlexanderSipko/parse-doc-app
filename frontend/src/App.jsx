@@ -17,7 +17,7 @@ import Login from './Login.jsx';
 import { AccountCard, BlockSummary, Field, canConfirmField, groupFieldRows } from './ReviewFields.jsx';
 import { ACCEPTED_DOCUMENTS, APP_NAME, APP_SUBTITLE, FORM_WIDTH } from './config.js';
 import { downloadReview, recognizeDocuments } from './documentApi.js';
-import { updateReviewField, switchDebtorType, formField, editField, prepareAccount, sectionsFor } from './reviewSchema.js';
+import { parseIncomingPair, updateReviewField, switchDebtorType, formField, editField, prepareAccount, sectionsFor } from './reviewSchema.js';
 
 export default function App() {
   const [session, setSession] = useState(undefined);
@@ -110,6 +110,16 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
     } catch (err) {
       setError(`Не удалось отправить документы. ${err.message}`);
     } finally { setBusy(false); }
+  }
+
+  function editValue(key, value) {
+    const pair = key === 'incoming_number' && parseIncomingPair(value);
+    if (pair) {
+      const previous = current.fields.find(field => field.key === 'incoming_date')?.value;
+      if (previous && previous !== pair.date && !window.confirm('Заменить дату регистрации в СЭД датой из вставленного текста?')) return;
+      updateField('incoming_date', item => editField(item, pair.date));
+    }
+    updateField(key, item => editField(item, pair ? pair.number : value));
   }
 
   function updateField(key, change) {
@@ -313,7 +323,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
                       const field = formField(current.fields, definition);
                       return <Field key={definition.key} field={field}
                         options={definition.options} active={active === field.key}
-                        onFocus={() => activateField(field.key)} onShowSource={() => showSource(field.key)} onChange={value => updateField(field.key, item => editField(item, value))}
+                        onFocus={() => activateField(field.key)} onShowSource={() => showSource(field.key)} onChange={value => editValue(field.key, value)}
                         onConfirm={() => updateField(field.key, item => ({ ...item, verified: true }))} />;
                     })}
                   </div>

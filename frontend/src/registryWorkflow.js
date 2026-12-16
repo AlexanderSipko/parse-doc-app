@@ -49,3 +49,13 @@ export function previousAction(document) {
   return previousActions[document.status];
 }
 
+
+// Keep calendar dates independent of the browser's time zone.
+export function registryDate(value) {
+  return (value || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3.$2.$1');
+}
+
+export function matchesIncoming(document, number, date) {
+  return (!number || valueOf(document, 'incoming_number').toLocaleLowerCase('ru').includes(number))
+    && (!date || registryDate(valueOf(document, 'incoming_date')).includes(date));
+}

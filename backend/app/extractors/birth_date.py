@@ -8,6 +8,7 @@ class BirthDateExtractor(DocumentFieldExtractor):
 
     def extract(self, context):
         match, offset = birth_match(context.text)
-        if match and len(match[1]) == 10:
-            return self.result(context, match, offset)
+        if match and len(match[1]) > 4:
+            value = "".join(match[1].split()).replace("/", ".").replace("-", ".")
+            return self.field(context, value, (offset + match.start(1), offset + match.end(1)))
         return self.field(context)

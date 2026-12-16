@@ -81,7 +81,10 @@ export async function downloadLetters(id, template, ids) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || 'Ошибка формирования письма');
   }
-  await saveDownload(response, id ? 'Письмо-' + id.slice(0, 8) + '.docx' : 'Письма.zip');
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const filename = encoded ? decodeURIComponent(encoded) : 'Письмо-' + id?.slice(0, 8) + '.docx';
+  await saveDownload(response, id ? filename : 'Письма.zip');
 }
 
 async function saveDownload(response, filename) {

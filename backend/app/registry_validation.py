@@ -1,12 +1,12 @@
 """Server-side validation for the verified document snapshot."""
 
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 
 # Required keys from the verification form. Account numbers are checked separately.
 REQUIRED_FIELDS = (
-    "incoming_number", "osp_code", "osp_address",
+    "incoming_number", "incoming_date", "osp_code", "osp_address",
     "resolution_date", "resolution_number", "proceeding_number", "proceeding_date",
     "osp_name", "client_full_name", "claimant", "enforcement_subject",
     "enforcement_amount", "remaining_amount", "principal_debt", "enforcement_fee",
@@ -18,13 +18,19 @@ REQUIRED_FIELDS = (
 
 DEBTOR_FIELDS = ("birth_date", "client_inn")
 DIRECT_FIELDS = (
-    "incoming_number", "osp_code", "osp_name", "osp_address", "resolution_number", "resolution_date",
+    "incoming_number", "incoming_date", "osp_code", "osp_name", "osp_address", "resolution_number", "resolution_date",
     "proceeding_number", "proceeding_date", "client_full_name", "enforcement_amount",
 )
 
 
-DATE_FIELDS = ("resolution_date", "proceeding_date")
+DATE_FIELDS = ("incoming_date", "resolution_date", "proceeding_date")
 AMOUNT_FIELDS = ("enforcement_amount", "remaining_amount", "principal_debt", "enforcement_fee")
+
+
+def registry_cell(key, value):
+    if key == "incoming_date" and value and valid_date(value):
+        return date.fromisoformat(value).strftime("%d.%m.%Y")
+    return value
 
 
 def valid_date(value: str) -> bool:
@@ -49,11 +55,15 @@ def invalid_mask_keys(values: dict[str, str]) -> list[str]:
     if values.get("birth_date") and not valid_date(values["birth_date"]):
         invalid.append("birth_date")
     invalid.extend(key for key, pattern in IDENTIFIERS.items() if key in values and not re.fullmatch(pattern, values.get(key, "")))
+    today = datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+    if "incoming_date" not in invalid and values.get("incoming_date", "") > today:
+        invalid.append("incoming_date")
     return invalid
 
 
 # Format checks only. Keep identifiers as strings to retain leading zeros.
 IDENTIFIERS = {
+    "incoming_number": r"\S+",
     "osp_code": r"[0-9]{5}",
     "client_inn": r"[0-9]{10}",
     "bank_bik": r"[0-9]{9}",

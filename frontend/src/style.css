@@ -339,3 +339,6 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
 .page-tools .page-text {margin:0 0 0 auto}
 .page-tools .page-text[open] {flex-basis:100%; min-width:0}
 .page-tools .page-text summary {white-space:nowrap}
+.field .digit-conflict {display:block;width:100%;margin-top:5px;border:1px solid var(--color-warning-border);border-radius:5px;padding:5px 7px;text-align:left;background:var(--color-warning-soft);color:var(--color-text);font-size:13px;cursor:pointer}
+.digit-conflict code {display:block;overflow-wrap:anywhere;font-size:14px;margin-top:3px}
+.digit-conflict mark {background:var(--color-missing);color:var(--color-error);font-weight:bold}

@@ -1,10 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { GripHorizontal, X } from 'lucide-react';
+import { Contrast, GripHorizontal, X } from 'lucide-react';
 import { lensAxis, lensImage, resizeLens } from './lensGeometry.js';
 import './documentLens.css';
 
+const contrastLevels = [
+  { label: 'Мягкий', slope: 1.2, intercept: -0.16, sharpness: 0.4 },
+  { label: 'Средний', slope: 1.45, intercept: -0.36, sharpness: 0.8 },
+  { label: 'Сильный', slope: 1.8, intercept: -0.64, sharpness: 1.1 },
+];
+
 export default function DocumentLens({ viewer, onClose }) {
   const [factor, setFactor] = useState(2);
+  const [contrast, setContrast] = useState(false);
+  const [level, setLevel] = useState(2);
+  const { slope, intercept, sharpness } = contrastLevels[level - 1];
   const lens = useRef(null);
   const canvas = useRef(null);
   const size = useRef({ width: 440, height: 156 });
@@ -126,9 +135,39 @@ export default function DocumentLens({ viewer, onClose }) {
       <GripHorizontal size={17} />
       {[2, 3, 4].map(value => <button key={value} type="button" aria-pressed={factor === value}
         onClick={() => setFactor(value)}>×{value}</button>)}
+      <button type="button" className="lens-contrast" aria-label="Контраст" aria-pressed={contrast}
+        title={contrast ? 'Показать оригинал' : 'Усилить контраст и резкость текста'}
+        onClick={() => setContrast(value => !value)}>
+        <Contrast size={15} /><span>Контраст</span>
+      </button>
+      <div className="contrast-levels" role="group" aria-label="Уровень контраста">
+        {contrastLevels.map(({ label }, index) => (
+          <button type="button" key={label} title={label + ' контраст'}
+            aria-label={'Контраст ' + (index + 1)} aria-pressed={contrast && level === index + 1}
+            onClick={() => { setLevel(index + 1); setContrast(true); }}>
+            {index + 1}
+          </button>
+        ))}
+      </div>
       <button type="button" aria-label="Закрыть лупу" onClick={onClose}><X size={15} /></button>
     </div>
-    <canvas ref={canvas} tabIndex={0} aria-label="Лупа. Перетащите мышью или перемещайте стрелками"
+    {/* Mild smoothing before unsharp masking limits amplification of fine scan noise. */}
+    <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
+      <defs>
+        <filter id="lens-text-contrast" colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+          <feColorMatrix type="saturate" values="0" />
+          <feGaussianBlur stdDeviation="0.45" edgeMode="duplicate" result="smooth" />
+          <feGaussianBlur in="smooth" stdDeviation="1.6" edgeMode="duplicate" result="blurred" />
+          <feComposite in="smooth" in2="blurred" operator="arithmetic" k2={1 + sharpness} k3={-sharpness} />
+          <feComponentTransfer>
+            <feFuncR type="linear" slope={slope} intercept={intercept} />
+            <feFuncG type="linear" slope={slope} intercept={intercept} />
+            <feFuncB type="linear" slope={slope} intercept={intercept} />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+    </svg>
+    <canvas ref={canvas} className={contrast ? 'enhanced' : undefined} tabIndex={0} aria-label="Лупа. Перетащите мышью или перемещайте стрелками"
       onKeyDown={e => {
         const delta = {ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0]}[e.key];
         if (!delta || !point.current) return;

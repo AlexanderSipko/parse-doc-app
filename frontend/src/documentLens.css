@@ -11,3 +11,17 @@
 .lens-resize {position:absolute; bottom:0; right:0; width:26px; height:26px; cursor:nwse-resize; border-radius:0 0 11px 0; background:var(--color-action-strong); clip-path:polygon(100% 0,100% 100%,0 100%)}
 .lens-resize::after {content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 58%,white 59% 62%,transparent 63% 70%,white 71% 74%,transparent 75%)}
 .lens-resize:hover {background:var(--color-action)}
+.document-lens {container-type:inline-size}
+.document-lens canvas.enhanced {filter:url("#lens-text-contrast")}
+.lens-controls .lens-contrast {display:flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;font-size:13px}
+.contrast-levels {display:flex;gap:2px}
+.contrast-levels button {min-width:26px;padding:0 4px}
+.lens-controls .lens-contrast {margin-left:5px}
+@container (max-width:380px) {
+  .lens-contrast span,.lens-controls > svg {display:none}
+}
+@container (max-width:275px) {
+  .lens-controls {gap:2px;padding-inline:3px}
+  .lens-controls button,.lens-controls .lens-contrast {min-width:21px;padding:0 2px;font-size:12px}
+  .lens-controls .lens-contrast {margin-left:2px}
+}

@@ -6,7 +6,7 @@ import { selectTemplates, selectTemplate, changeBatch, downloadBatch, downloadLe
 import StagePresence from './StagePresence.jsx';
 import './registry.css';
 
-import { columns, nextActions, previousAction, previousActions, valueOf } from './registryWorkflow.js';
+import { columns, nextActions, previousAction, previousActions, registryDate, matchesIncoming, valueOf } from './registryWorkflow.js';
 import { DocumentCard, DocumentDialog } from './RegistryDocument.jsx';
 
 function groupPeople(cards) {
@@ -30,6 +30,7 @@ export default function Registry({ deletedId, setDeletedId, onTemplate, onEdit, 
   const [selected, setSelected] = useState([]);
   useEffect(() => setSelected([]), [profile.grants]);
   const [incoming, setIncoming] = useState('');
+  const [incomingDate, setIncomingDate] = useState('');
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -198,12 +199,13 @@ export default function Registry({ deletedId, setDeletedId, onTemplate, onEdit, 
   }
 
   const sed = incoming.trim().toLocaleLowerCase('ru');
+  const sedDate = incomingDate.trim();
   const search = query.trim().toLocaleLowerCase('ru');
   function matchingRows(source) {
     return source.flatMap(person => person.documents.map(document => ({ person, document })))
-      .filter(({ document }) => !sed || String(valueOf(document, 'incoming_number') ?? '').toLocaleLowerCase('ru').includes(sed))
+      .filter(({ document }) => matchesIncoming(document, sed, sedDate))
       .filter(({ person, document }) => [person.name, person.inn, document.filename, document.proceeding_number,
-        document.id, valueOf(document, 'incoming_number'), valueOf(document, 'resolution_number'), valueOf(document, 'client_full_name')]
+        document.id, valueOf(document, 'incoming_number'), registryDate(valueOf(document, 'incoming_date')), valueOf(document, 'resolution_number'), valueOf(document, 'client_full_name')]
         .some(value => String(value ?? '').toLocaleLowerCase('ru').includes(search)));
   }
   const rows = matchingRows(people);
@@ -236,6 +238,10 @@ export default function Registry({ deletedId, setDeletedId, onTemplate, onEdit, 
     <label className="registry-search"><Search size={17} />
       <input type="search" aria-label="Входящий номер в СЭД" placeholder="Входящий № СЭД"
         value={incoming} onChange={event => { setSelected([]); setIncoming(event.target.value); }} />
+    </label>
+    <label className="registry-search"><Search size={17} />
+      <input type="search" aria-label="Дата регистрации в СЭД" placeholder="Дата СЭД · дд.мм.гггг"
+        value={incomingDate} onChange={event => { setSelected([]); setIncomingDate(event.target.value); }} />
     </label>
     </div>
     {message && <p role="status" className="registry-message">{message}</p>}

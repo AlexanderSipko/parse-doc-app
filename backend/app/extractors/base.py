@@ -28,14 +28,16 @@ class FieldExtractor:
         context: ExtractionContext,
         value: str | None = None,
         span: tuple[int, int] | None = None,
-        confidence: float = 0.72,
     ) -> dict[str, Any]:
         """Build the public result. Span offsets are absolute within document_text."""
+        regions, confidence = [], None
+        if value is not None and span:
+            regions, confidence = context.document.evidence(*span)
         return {
             "key": self.key, "label": self.label, "value": value,
-            "confidence": confidence if value is not None else 0,
+            "confidence": confidence,
             "status": "needs_review" if value is not None else "not_found",
-            "regions": context.document.regions(*span) if value is not None and span else [],
+            "regions": regions,
         }
 
 

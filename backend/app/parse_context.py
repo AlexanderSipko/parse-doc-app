@@ -21,15 +21,25 @@ class DocumentContext:
         return "\n".join(text for text, _ in self.page_texts())
 
     def regions(self, start: int, end: int) -> list[dict[str, Any]]:
+        return self.evidence(start, end)[0]
+
+    def evidence(self, start: int, end: int) -> tuple[list[dict[str, Any]], float | None]:
+        """Collect highlighting and word-level OCR scores from the same source span."""
+        scores = []
         # Advance in the same token order used to assemble the searchable text.
         regions = []
         cursor = 0
         for page in self.pages:
             boxes = []
+            conflicts = []
             for word in page["words"]:
                 word_end = cursor + len(word["text"])
                 if cursor < end and word_end > start:
                     boxes.append(word["bbox"])
+                    scores.append(word.get("confidence"))
+                    conflict = word.get("digit_conflict")
+                    if conflict and any(start <= cursor + i < end for i in conflict["positions"]):
+                        conflicts.append(conflict)
                 cursor = word_end + 1
             if not page["words"]:
                 cursor += 1
@@ -41,9 +51,14 @@ class DocumentContext:
                 regions.append({"page": page["page"], "bbox": {
                     "x": x, "y": y, "width": right - x, "height": bottom - y,
                 }})
+                if conflicts:
+                    regions[-1]["digit_conflicts"] = conflicts
             if cursor >= end:
                 break
-        return regions
+        # A text layer has no Tesseract score. Zero is a valid measured score.
+        if not scores or any(score is None for score in scores):
+            return regions, None
+        return regions, round(sum(scores) / len(scores), 4)
 
 
 @dataclass(frozen=True)

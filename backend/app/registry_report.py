@@ -7,6 +7,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .access_labels import ROUTES
+from .registry_validation import registry_cell
 from .letter_catalog import CATALOG
 
 STATUSES = {
@@ -78,13 +79,13 @@ def build_report(db):
         status = "printed" if row["printed_at"] else row["status"]
         docs.append([row["id"], row["filename"], route, STATUSES[status], row["printed_at"] or row["updated_at"],
                      CATALOG.get(row["template_key"], row["template_key"]),
-                     *(values.get(key) for key in columns), data.get("source_sha256")])
+                     *(registry_cell(key, values.get(key)) for key in columns), data.get("source_sha256")])
         prefix = [row["id"], number, route]
         for field in data["fields"]:
             key = field["key"]
             before = original["fields"].get(key) if original else None
             after = values[key]
-            if key == "incoming_number":
+            if key in ("incoming_number", "incoming_date"):
                 result = "Ручной ввод"
             elif not original:
                 result = "Нет исходных данных"

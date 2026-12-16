@@ -107,8 +107,13 @@ class PermissionsTests(unittest.TestCase):
         self.grant("verify1", "print")
         from io import BytesIO
         from zipfile import ZipFile
-        with ZipFile(BytesIO(api.letters("doc", self.session).body)) as letter:
+        from urllib.parse import unquote
+        # The administrator downloads the operator's letter.
+        response = api.letters("doc", self.admin)
+        self.assertIn("filename*=UTF-8''001-СЭД-23_15.01.2025.docx", unquote(response.headers["content-disposition"]))
+        with ZipFile(BytesIO(response.body)) as letter:
             xml = letter.read("word/document.xml").decode()
+            self.assertIn("Тест (operator)", xml)
             self.assertIn("001-СЭД/23", xml)
             self.assertIn("ул. Примерная, 42", xml)
             self.assertNotIn("{{", xml)
@@ -116,6 +121,10 @@ class PermissionsTests(unittest.TestCase):
         api.select_template("doc", choice, self.session)
         with ZipFile(BytesIO(api.letters("doc", self.session, "notice").body)) as letter:
             self.assertIn("УВЕДОМЛЕНИЕ О СЧЕТАХ", letter.read("word/document.xml").decode())
+        with ZipFile(BytesIO(api.letters(session=self.admin).body)) as archive:
+            self.assertEqual(archive.namelist(), ["001-СЭД-23_15.01.2025.docx"])
+            with ZipFile(BytesIO(archive.read("001-СЭД-23_15.01.2025.docx"))) as letter:
+                self.assertIn("Тест (operator)", letter.read("word/document.xml").decode())
         api.transition("doc", "back_to_control", self.session)
         self.assertEqual(api.people("active", self.session)[0]["documents"][0]["status"], "returned")
         next(f for f in submission.fields if f.key == "resolution_number").value = "123/456"
@@ -135,7 +144,7 @@ class PermissionsTests(unittest.TestCase):
             submission.debtor_type = "person"
             submission.document_id = f"person-{mode}"
             values = dict.fromkeys(keys, "Пример")
-            values.update(incoming_number=f"СЭД-{mode}", osp_code="01234", resolution_date="2025-01-15", proceeding_date="2025-01-12",
+            values.update(incoming_date="2025-01-15", incoming_number=f"СЭД-{mode}", osp_code="01234", resolution_date="2025-01-15", proceeding_date="2025-01-12",
                           client_full_name="Иванов Иван Иванович", enforcement_amount="100.00",
                           birth_date="1980-02-30")
             if mode == 2:

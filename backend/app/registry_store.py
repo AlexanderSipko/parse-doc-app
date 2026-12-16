@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS workflow_events (
     action TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS workflow_events_verifier ON workflow_events(document_id, action, id);
 CREATE INDEX IF NOT EXISTS workflow_events_profile ON workflow_events(profile_id, action);
 CREATE INDEX IF NOT EXISTS documents_person ON documents(person_id);
 """
@@ -305,3 +306,37 @@ def _transition(db, document_id, action, actor_id):
     if target == "checked":
         _ensure_template(db, document_id)
     return {"id": document_id, "status": target}
+
+
+def letter_documents(document_id=None):
+    """Read the print queue and latest verifier together, without exposing logins in the registry."""
+    with connection() as db:
+        # A standalone registry may predate the user accounts module.
+        profiles = db.execute("""
+            SELECT count(*) FROM sqlite_master WHERE type='table'
+            AND name IN ('access_profiles', 'access_credentials')
+        """).fetchone()[0] == 2
+        identity = "p.name, c.login" if profiles else "NULL AS name, NULL AS login"
+        joins = """
+            LEFT JOIN workflow_events e ON e.id = (
+                SELECT max(id) FROM workflow_events
+                WHERE document_id=d.id AND action='verify'
+            )
+            LEFT JOIN access_profiles p ON p.id=e.profile_id
+            LEFT JOIN access_credentials c ON c.profile_id=e.profile_id
+        """ if profiles else ""
+        rows = db.execute(f"""
+            SELECT d.id, d.filename, d.payload, t.template_key, {identity}
+            FROM documents d
+            LEFT JOIN document_templates t ON t.document_id=d.id
+            {joins}
+            WHERE d.status='checked' AND (? IS NULL OR d.id=?)
+              AND NOT EXISTS (SELECT 1 FROM printed_documents WHERE document_id=d.id)
+            ORDER BY d.id
+        """, (document_id, document_id)).fetchall()
+    return [
+        dict(id=row["id"], filename=row["filename"], template_key=row["template_key"] or DEFAULT_TEMPLATE,
+             verifier_name=row["name"] or "", verifier_login=row["login"] or "",
+             **process_payload(json.loads(row["payload"])))
+        for row in rows
+    ]

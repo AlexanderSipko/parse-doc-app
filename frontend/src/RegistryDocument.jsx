@@ -2,11 +2,16 @@ import { useEffect, useRef } from 'react';
 import { ArrowRight, ChevronRight, Copy, Download, X } from 'lucide-react';
 import { modeTitle } from './verificationModes.js';
 import { reviewSections } from './reviewSchema.js';
-import { columns, nextActions, previousAction, statuses, valueOf } from './registryWorkflow.js';
+import { columns, nextActions, previousAction, statuses, registryDate, valueOf } from './registryWorkflow.js';
 import { exportUrl } from './registryApi.js';
 import LetterTemplate from './LetterTemplate.jsx';
 
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function registrationDate(document) {
+  const date = valueOf(document, 'incoming_date');
+  return date ? ' от ' + registryDate(date) : '';
+}
 
 export function DocumentCard({ document, onOpen }) {
   const number = valueOf(document, 'incoming_number');
@@ -14,10 +19,10 @@ export function DocumentCard({ document, onOpen }) {
   const amount = valueOf(document, 'enforcement_amount');
   return <button type="button" className="request-card" aria-haspopup="dialog" onClick={onOpen}>
     <span className="request-top">
-      <strong>{number ? 'СЭД № ' + number : document.filename}</strong>
+      <strong>{number ? 'СЭД № ' + number + registrationDate(document) : document.filename}</strong>
       <ChevronRight size={16} aria-hidden="true" />
     </span>
-    <span>№ {valueOf(document, 'resolution_number') || '—'}{date && ' от ' + date.split('-').reverse().join('.')}</span>
+    <span>№ {valueOf(document, 'resolution_number') || '—'}{date && ' от ' + registryDate(date)}</span>
     <span className="request-top">
       <small data-status={document.status}>{statuses[document.status]}</small>
       {amount && <b>{money.format(Number(amount))} ₽</b>}
@@ -28,7 +33,9 @@ export function DocumentCard({ document, onOpen }) {
 function ReadOnlyFields({ document, onCopy }) {
   const groups = reviewSections.map(section => ({
     title: section.title,
-    fields: document.fields.filter(field => section.fields.some(item => item.key === field.key)),
+    fields: document.fields.filter(field => section.fields.some(item => item.key === field.key))
+      .map(field => section.fields.some(item => item.key === field.key && item.type === 'date')
+        ? { ...field, value: registryDate(field.value) } : field),
   }));
   groups.push({ title: 'Счета должника', fields: document.accounts.flatMap((account, index) =>
     account.fields.map(field => ({ ...field, key: 'account-' + index + field.key, label: 'Счёт ' + (index + 1) }))) });
@@ -65,7 +72,7 @@ export function DocumentDialog({ onClose, message, notice, templates, onSelectTe
       <div>
         <p>{modeTitle(document.mode)} · {statuses[document.status]}</p>
         <h2 id="request-title">{valueOf(document, 'client_full_name') || person.name}</h2>
-        <p>СЭД № {valueOf(document, 'incoming_number') || '—'} · {document.filename}</p>
+        <p>СЭД № {valueOf(document, 'incoming_number') || '—'}{registrationDate(document)} · {document.filename}</p>
       </div>
       <button type="button" className="subtle" aria-label="Закрыть карточку" onClick={onClose}><X size={20} /></button>
     </div>

@@ -1,7 +1,8 @@
+import AccountInput from './AccountInput.jsx';
 import SubjectPicker from './SubjectPicker.jsx';
 import React, { useState } from 'react';
 import { Check, ClipboardCheck, Eye, EyeOff, Trash2 } from 'lucide-react';
-import { editField, getFieldMask } from './reviewSchema.js';
+import { editField, getFieldMask, todayMoscow } from './reviewSchema.js';
 
 export function canConfirmField(field) {
   const value = String(field?.value ?? '').trim();
@@ -37,6 +38,7 @@ export function groupFieldRows(fields) {
 }
 
 export function Field({ field, options = [], active, onFocus, onChange, onConfirm, onShowSource }) {
+  const conflicts = field.regions?.flatMap(region => region.digit_conflicts ?? []) ?? [];
   const sourceChanged = String(field.value ?? '').trim() !== String(field.extracted_value ?? '').trim();
   const SourceIcon = sourceChanged ? EyeOff : Eye;
   const sourceHint = sourceChanged ? 'Значение изменено. Показать исходный фрагмент' : 'Показать исходный фрагмент';
@@ -51,12 +53,14 @@ export function Field({ field, options = [], active, onFocus, onChange, onConfir
 
   const color = field.optional && !hasValue ? 'optional' : invalid || (!hasValue && field.status === 'corrected') ? 'incomplete'
     : verified ? 'verified' : valueOrigin;
-  const confidence = field.status === 'directory' ? ' · Справочник' : valueOrigin === 'extracted' ? ` · ${Math.round((field.confidence || 0) * 100)}%` : '';
+  const confidence = field.status === 'directory' ? ' · Справочник'
+    : valueOrigin === 'extracted' && Number.isFinite(field.confidence)
+      ? ` · OCR ${Math.round(field.confidence * 100)}%` : '';
   const feedback = field.type === 'select' && !hasValue && field.extracted_value
     ? 'В тексте: ' + field.extracted_value + '. Выберите значение из списка'
     : !hasValue ? (field.optional ? 'Необязательно' : 'Не заполнено')
     : invalid ? `Неверный формат${mask ? `: ${mask.hint}` : ''}`
-    : verified ? `Проверено${confidence}` : `Не отмечено как корректное${confidence}`;
+    : verified ? `Проверено${confidence}` : `Требует проверки${confidence}`;
 
   return <div className={`field ${active ? 'active' : ''}`} data-origin={color}>
       {verified && <span className="field-confirmed" aria-label="ОК"><Check size={14} aria-hidden="true" /></span>}
@@ -68,12 +72,22 @@ export function Field({ field, options = [], active, onFocus, onChange, onConfir
         <span>{field.label}</span>
         {['osp_name', 'osp_address'].includes(field.key) ? <textarea className="osp-name" rows={4}
           value={field.value ?? ''} onFocus={onFocus} onChange={event => onChange(event.target.value)} />
+          : field.key === 'account_number' ? <AccountInput value={field.value} onFocus={onFocus}
+            onChange={onChange} aria-invalid={invalid} placeholder={mask?.format} />
           : <input type={field.type === 'date' ? 'date' : 'text'}
+          max={field.key === 'incoming_date' ? todayMoscow() : undefined}
           placeholder={mask?.format}
           inputMode={mask?.inputMode ?? (field.type === 'decimal' ? 'decimal' : undefined)}
           aria-invalid={invalid}
           value={field.value ?? ''} onFocus={onFocus} onChange={event => onChange(event.target.value)} />}
     </label>}
+    {!verified && conflicts.length > 0 && <button type="button" className="digit-conflict" onClick={onShowSource}>
+      Сверьте 6 и 8 со сканом
+      {conflicts.map(({ text, alternative, positions }, index) => <span key={index}>
+        {[text, alternative].map(value => <code key={value}>{Array.from(value, (char, i) =>
+          positions.includes(i) ? <mark key={i}>{char}</mark> : char)}</code>)}
+      </span>)}
+    </button>}
     <div className="field-feedback">
       {field.regions?.length > 0 && <button type="button" className="field-source"
         aria-label={`${sourceHint}: ${field.label}`} title={sourceHint}

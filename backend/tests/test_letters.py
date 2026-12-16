@@ -126,3 +126,14 @@ class LetterTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 letters("a", "session")
             self.assertEqual(error.exception.status_code, 422)
+
+    def test_safe_numbered_names(self):
+        from app.letters import letter_filename
+        used = set()
+        def name(number):
+            return letter_filename({"id": "test", "fields": [
+                {"key": "incoming_number", "value": number}]}, used)
+        self.assertEqual(name("001/А"), "001-А.docx")
+        self.assertEqual(name("001:А"), "001-А-001.docx")
+        self.assertEqual(name("../../001"), "001.docx")
+        self.assertEqual(name(""), "letter-test.docx")

@@ -127,7 +127,12 @@
 .osp-tools {display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:4px 0 8px}
 .osp-tools small {flex:1 1 160px; color:var(--color-text-secondary)}
 .osp-tools a {display:inline-flex; align-items:center; gap:5px}
-.registry-filters {display:grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap:8px}
+.registry-filters {display:grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr) minmax(225px, 1fr); gap:8px}
+.registry-filters .registry-search {flex-wrap:nowrap; min-width:0}
+@media (min-width:641px) and (max-width:950px) {
+  .registry-filters {grid-template-columns:1fr 1fr}
+  .registry-filters > :first-child {grid-column:1 / -1}
+}
 @media (max-width:640px) {.registry-filters {grid-template-columns:1fr}}
 
 .osp-picker {width:min(500px,92vw); max-height:80vh; border:1px solid var(--color-border); border-radius:12px; padding:16px; color:var(--color-text); background:var(--color-surface); box-shadow:0 12px 48px #012f4226}

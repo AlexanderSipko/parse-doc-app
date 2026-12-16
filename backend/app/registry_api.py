@@ -3,6 +3,7 @@
 from decimal import InvalidOperation
 from io import BytesIO
 from typing import Literal
+from urllib.parse import quote
 from zipfile import BadZipFile
 from xml.parsers.expat import ExpatError
 
@@ -13,12 +14,12 @@ from pydantic import BaseModel, Field
 from .incoming_numbers import DuplicateIncomingNumber
 from .osp_directory import DirectoryConflict
 from .access import require_grant, require_session
-from .letters import export_letters
+from .letters import letter_download
 from .word_template import DOCX_TYPE
 from .source_document import SheetLayout
 from .sessions import SessionCookie
 from .subjects import SUBJECTS
-from .registry_validation import DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account
+from .registry_validation import registry_cell, DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account
 from .registry_store import delete_returned, choose_templates, RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
 
 router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
@@ -216,7 +217,7 @@ def workbook_response(kind, ids):
                             field_value(account["fields"], "account_number")])
         sheet.append([
             values.get("client_full_name") or person["name"], document["filename"], document["status"], document["updated_at"],
-            *(values.get(key) for key in columns), ", ".join(accounts), document["id"],
+            *(registry_cell(key, values.get(key)) for key in columns), ", ".join(accounts), document["id"],
         ])
     # Preserve identifiers as text and prevent input beginning with '=' becoming a formula.
     for tab in (sheet, details):
@@ -280,13 +281,14 @@ def letters(document_id: str | None = None, session: SessionCookie = None, templ
 
 def _letter_response(document_id=None, template=None, ids=None):
     try:
-        content = export_letters(document_id, template, ids)
+        filename, content = letter_download(document_id, template, ids)
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except (TemplateError, InvalidOperation, ValueError, BadZipFile, ExpatError, OSError) as exc:
         raise HTTPException(422, "Не удалось сформировать письмо. Проверьте шаблон и данные.") from exc
     archive = document_id is None
-    filename = "letters.zip" if archive else "letter.docx"
+    fallback = "letters.zip" if archive else "letter.docx"
+    disposition = f"""attachment; filename="{fallback}"; filename*=UTF-8''{quote(filename, safe='')}"""
     return Response(content, media_type="application/zip" if archive else DOCX_TYPE,
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                    headers={"Content-Disposition": disposition,
                              "Cache-Control": "no-store"})
