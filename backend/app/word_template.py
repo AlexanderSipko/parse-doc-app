@@ -37,7 +37,14 @@ class WordTemplate:
             text += node.firstChild.data
             spans.append((start, len(text), node.firstChild))
 
-        if "{{" in EXPRESSION.sub("", text) or "{%" in text:
+        if "{%" in text:
+            # A conditional or loop owns one paragraph and inherits its first run style.
+            rendered = self.compile(text).render(**context)
+            for _, _, node in spans:
+                node.data = ""
+            spans[0][2].data = rendered
+            return
+        if "{{" in EXPRESSION.sub("", text):
             raise TemplateError("Use complete inline expressions within a paragraph")
         # Reverse order keeps the original offsets for earlier replacements.
         for match in reversed(list(EXPRESSION.finditer(text))):
@@ -50,6 +57,21 @@ class WordTemplate:
                 node.data = node.data[:left] + value + node.data[right:]
                 value = ""
 
+    @staticmethod
+    def _line_breaks(xml):
+        # Word needs explicit breaks inside runs for Jinja wordwrap and multiline output.
+        for node in list(xml.getElementsByTagNameNS(WORD, "t")):
+            if not node.firstChild or "\n" not in node.firstChild.data:
+                continue
+            lines = node.firstChild.data.split("\n")
+            node.firstChild.data = lines[0]
+            run, following = node.parentNode, node.nextSibling
+            for line in lines[1:]:
+                run.insertBefore(xml.createElementNS(WORD, "w:br"), following)
+                extra = node.cloneNode(False)
+                extra.appendChild(xml.createTextNode(line))
+                run.insertBefore(extra, following)
+
     def render(self, context):
         output = BytesIO()
         with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
@@ -58,6 +80,7 @@ class WordTemplate:
                     with parseString(content) as xml:
                         for paragraph in xml.getElementsByTagNameNS(WORD, "p"):
                             self._paragraph(paragraph, context)
+                        self._line_breaks(xml)
                         content = xml.toxml(encoding="utf-8")
                 archive.writestr(name, content)
         return output.getvalue()

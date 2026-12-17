@@ -2,11 +2,13 @@
 
 import json
 import sqlite3
+from uuid import uuid4
 from contextlib import contextmanager
 
 from .config import REGISTRY_DB
 from .letter_catalog import CATALOG, DEFAULT_TEMPLATE
 from .registry_validation import process_payload
+from . import operation_events
 
 from . import incoming_numbers, osp_directory
 
@@ -70,7 +72,7 @@ def connection():
     db.row_factory = sqlite3.Row
     try:
         db.execute("PRAGMA foreign_keys = ON")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + operation_events.SCHEMA)
         with db:
             yield db
     finally:
@@ -82,7 +84,7 @@ def field_value(fields, key):
 
 
 def save_document(document_id, filename, fields, accounts, person_id=None, actor_id=None, mode=2, debtor_type=None, osp_revision=None,
-                  source_sha256=None, layouts=None, recognition=None, correction=False):
+                  source_sha256=None, layouts=None, recognition=None, correction=False, timing=None, session=None):
     incoming = field_value(fields, "incoming_number")
     if incoming:
         fields = [dict(item, value=incoming) if item["key"] == "incoming_number" else item for item in fields]
@@ -168,7 +170,7 @@ def save_document(document_id, filename, fields, accounts, person_id=None, actor
             incoming_numbers.record(db, document_id, incoming)
         if status == "checked":
             _ensure_template(db, document_id)
-        _record_event(db, actor_id, document_id, "verify")
+        _record_event(db, actor_id, document_id, "verify", session, timing)
         return {"id": document_id, "person_id": person_id, "status": status}
 
 
@@ -183,6 +185,7 @@ def delete_returned(document_id, mode):
         if not row or json.loads(row["payload"]).get("mode", 2) != mode:
             raise RegistryConflict("Документ недоступен для удаления. Обновите реестр.")
         # Templates and incoming numbers cascade. Other documents may share this debtor.
+        db.execute("DELETE FROM operation_events WHERE document_id=?", (document_id,))
         db.execute("DELETE FROM workflow_events WHERE document_id=?", (document_id,))
         db.execute("DELETE FROM documents WHERE id=?", (document_id,))
         db.execute("""
@@ -200,7 +203,7 @@ def choose_template(document_id, key):
     return choose_templates([document_id], key)
 
 
-def choose_templates(document_ids, key):
+def choose_templates(document_ids, key, actor=None, session=None):
     if key not in CATALOG:
         raise ValueError("Шаблон отсутствует в списке")
     with connection() as db:
@@ -214,6 +217,8 @@ def choose_templates(document_ids, key):
             """, (key, document_id, document_id)).rowcount
             if not changed:
                 raise RegistryConflict("Документ недоступен для печати. Обновите реестр.")
+            if actor:
+                operation_events.record(db, document_id, actor, session, "template_selected")
     return {"template_key": key}
 
 
@@ -247,28 +252,31 @@ def list_people(scope="all"):
     return list(people.values())
 
 
-def _record_event(db, actor_id, document_id, action):
+def _record_event(db, actor_id, document_id, action, session=None, timing=None):
     if actor_id is not None:
         db.execute(
             "INSERT INTO workflow_events (profile_id, document_id, action) VALUES (?, ?, ?)",
             (actor_id, document_id, action),
         )
+        operation_events.record(db, document_id, actor_id, session, action,
+                                operation=timing["operation_id"] if timing else (str(uuid4()) if action == "verify" else None),
+                                duration=timing["visible_ms"] if timing else None)
 
 
-def transition_document(document_id, action, actor_id=None):
-    return transition_batch([document_id], action, actor_id)[0]
+def transition_document(document_id, action, actor_id=None, session=None):
+    return transition_batch([document_id], action, actor_id, session)[0]
 
 
-def transition_batch(ids, action, actor_id):
+def transition_batch(ids, action, actor_id, session=None):
     # One stale card rolls back both status changes and audit entries.
     if not ids or len(set(ids)) != len(ids):
         raise RegistryConflict("Выберите разные документы.")
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        return [_transition(db, doc_id, action, actor_id) for doc_id in ids]
+        return [_transition(db, doc_id, action, actor_id, session) for doc_id in ids]
 
 
-def _transition(db, document_id, action, actor_id):
+def _transition(db, document_id, action, actor_id, session):
     if action == "print":
         changed = db.execute("""
             INSERT OR IGNORE INTO printed_documents (document_id)
@@ -276,7 +284,7 @@ def _transition(db, document_id, action, actor_id):
         """, (document_id,)).rowcount
         if not changed:
             raise RegistryConflict("Документ уже в истории или ещё не прошёл второй контроль.")
-        _record_event(db, actor_id, document_id, action)
+        _record_event(db, actor_id, document_id, action, session)
         _ensure_template(db, document_id)
         return {"id": document_id, "status": "printed"}
 
@@ -287,7 +295,7 @@ def _transition(db, document_id, action, actor_id):
         if not changed:
             raise RegistryConflict("Документ уже вернули из истории или он ещё не напечатан.")
         db.execute("UPDATE documents SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", (document_id,))
-        _record_event(db, actor_id, document_id, action)
+        _record_event(db, actor_id, document_id, action, session)
         return {"id": document_id, "status": "checked"}
 
     previous, target = TRANSITIONS[action]
@@ -302,7 +310,7 @@ def _transition(db, document_id, action, actor_id):
     """, (target, document_id, previous, document_id)).rowcount
     if not changed:
         raise RegistryConflict("Статус уже изменился или переход недоступен. Обновите список.")
-    _record_event(db, actor_id, document_id, action)
+    _record_event(db, actor_id, document_id, action, session)
     if target == "checked":
         _ensure_template(db, document_id)
     return {"id": document_id, "status": target}

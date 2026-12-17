@@ -8,6 +8,8 @@ import Registry from './Registry.jsx';
 import { DirectPrint } from './DirectPrint.jsx';
 import { OspLookup } from './OspDirectory.jsx';
 import RestoreOriginal from './RestoreOriginal.jsx';
+import { notifyActivity } from './registryApi.js';
+import { reviewClock, trackVisibility } from './reviewTiming.js';
 import { restoreReview } from './restoreReview.js';
 import SaveReview from './SaveReview.jsx';
 import StagePresence, { useStagePresence } from './StagePresence.jsx';
@@ -67,11 +69,17 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
   const source = sources[selected];
   const canReview = current ? modes.includes(current.mode) : canVerify;
 
+  const clock = view === 'review' && canReview && !busy && !current?.stored && current?.status === 'processed'
+    ? current.clock : null;
+  useEffect(() => {
+    if (clock) return trackVisibility(clock, document);
+  }, [clock]);
+
   async function correctSheet(sheet, layout) {
     if (!source || busy || !canReview) return;
     const changed = [...current.fields, ...current.accounts.flatMap(a => a.fields)]
       .some(field => field.verified || field.status === 'corrected');
-    if (changed && !window.confirm('Повторное распознавание сбросит правки и отметки этого документа. Продолжить?')) return;
+    if ((changed || current.accounts.some(account => account.closed)) && !window.confirm('Повторное распознавание сбросит правки и отметки этого документа. Продолжить?')) return;
     const layouts = { ...current.layouts, [sheet]: layout };
     if (!layout.rotation && layout.split === 'none') delete layouts[sheet];
     setBusy(true);
@@ -79,7 +87,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
     try {
       const [result] = await recognizeDocuments([source], current, layouts);
       if (result.status !== 'processed') throw new Error(result.error);
-      setResults(rows => rows.map((item, index) => index === selected ? { ...result, layouts } : item));
+      setResults(rows => rows.map((item, index) => index === selected ? { ...result, clock: current.clock, layouts } : item));
       setActive(null);
     } catch (err) {
       setError(err.message);
@@ -103,7 +111,8 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
     if (!files.length || !canVerify) return;
     setBusy(true); setError('');
     try {
-      setResults(await recognizeDocuments(files, { ...profile, mode }));
+      const batch = await recognizeDocuments(files, { ...profile, mode });
+      setResults(batch.map(row => ({ ...row, clock: reviewClock(row, notifyActivity) })));
       setSources(files);
       setSelected(0);
       setActive(null);
@@ -131,11 +140,9 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
     setResults(rows => rows.map((row, i) => i === selected ? switchDebtorType(row, type) : row));
   }
 
-  function updateAccount(accountIndex, fieldIndex, change) {
+  function updateAccount(accountIndex, change) {
     setResults(rows => rows.map((row, i) => i === selected ? {
-      ...row, accounts: row.accounts.map((account, j) => j === accountIndex ? {
-        ...account, fields: account.fields.map((field, k) => k === fieldIndex ? change(field) : field),
-      } : account),
+      ...row, accounts: row.accounts.map((account, j) => j === accountIndex ? change(account) : account),
     } : row));
   }
 
@@ -176,6 +183,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
       return;
     }
     const draft = restoreReview(document, person.id, profile.direct_fields, upload ?? cached);
+    draft.clock = reviewClock(draft, notifyActivity, upload?.operation_id ?? null);
     const original = file ?? sources[existing];
     if (existing >= 0) {
       setResults(rows => rows.map((row, i) => i === existing ? draft : row));
@@ -219,8 +227,10 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
   }
 
   function markSaved(saved, reviewed) {
+    reviewed.clock.finish();
+    const nextClock = reviewClock(reviewed, notifyActivity, null);
     setResults(rows => rows.map(row => row.document_id === saved.id
-      ? { ...reviewed, person_id: saved.person_id, stored: true, legacySource: false, returned: false } : row));
+      ? { ...reviewed, clock: nextClock, person_id: saved.person_id, stored: true, legacySource: false, returned: false } : row));
   }
 
   return <>
@@ -337,7 +347,7 @@ function Workspace({ profile, definitions, onProfileChanged, onSessionEnded }) {
                   fields={current.accounts.flatMap(account => account.fields)}
                   onConfirm={fields => confirmBlock(fields, true)} />
                 <button className="subtle" onClick={addAccount}><Plus size={15} /> Счёт</button>
-              {current.accounts.map((account, i) => <AccountCard key={current.document_id + "-" + i} account={account} index={i} active={active} onActivate={activateField} onShowSource={showSource} onChange={(j, change) => updateAccount(i, j, change)} onDelete={() => deleteAccount(i)} />)}
+              {current.accounts.map((account, i) => <AccountCard key={current.document_id + "-" + i} account={account} index={i} active={active} onActivate={activateField} onShowSource={showSource} onChange={change => updateAccount(i, change)} onDelete={() => deleteAccount(i)} />)}
               </details>
               <SaveReview key={current.document_id} document={current} onSaved={markSaved} />
             </section>}

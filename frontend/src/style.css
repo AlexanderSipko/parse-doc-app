@@ -285,7 +285,7 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
 }
 #review-form .field[data-origin="optional"] {background: var(--color-surface-subtle)}
 #review-form .account {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px}
-#review-form .account > :is(b, button, .field:first-of-type) {grid-column: 1 / -1}
+#review-form .account > :is(.account-state, .closure-date, button, .field) {grid-column: 1 / -1}
 #review-form .field-feedback small {overflow-wrap: anywhere; white-space: normal}
 
 .viewer footer i {border-color: var(--color-source-outline)}
@@ -326,7 +326,7 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
 .page-frame { cursor: grab; user-select: none; -webkit-user-select: none }
 .pages.panning, .pages.panning * { cursor: grabbing }
 .letter-template { display: grid; gap: 5px; font-size: 13px; font-weight: 600; margin: 10px 0 }
-.letter-template select { min-width: 0; width: 100%; padding: 8px; font: 15px Arial, sans-serif; color: var(--color-text); border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface) }
+.template-trigger { min-width: 0; width: 100%; padding: 8px; font: 15px Arial, sans-serif; color: var(--color-text); border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface) }
 
 /* Page tools share one line. The expanded text search uses the full width. */
 .viewer .pages {padding:6px; gap:8px}
@@ -342,3 +342,28 @@ body > #root {min-height: 100dvh; display: flex; flex-direction: column}
 .field .digit-conflict {display:block;width:100%;margin-top:5px;border:1px solid var(--color-warning-border);border-radius:5px;padding:5px 7px;text-align:left;background:var(--color-warning-soft);color:var(--color-text);font-size:13px;cursor:pointer}
 .digit-conflict code {display:block;overflow-wrap:anywhere;font-size:14px;margin-top:3px}
 .digit-conflict mark {background:var(--color-missing);color:var(--color-error);font-weight:bold}
+
+.account-state, .closure-date {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:14px}
+.account-state label {display:flex; align-items:center; gap:5px; cursor:pointer}
+.account-state input {width:16px; height:16px; accent-color:var(--color-action)}
+.closure-date input {font:inherit; border:1px solid var(--color-border-strong); border-radius:5px; padding:4px 6px}
+
+.template-trigger, .template-menu [role=option], .template-menu label {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left;
+}
+.template-trigger span, .template-menu [role=option] span {overflow-wrap:anywhere; min-width:0}
+.template-trigger svg, .template-menu svg {flex:none}
+.template-trigger:disabled {opacity:.65; cursor:default}
+.template-menu {
+  position:fixed; z-index:100; inset:auto; margin:0; display:flex; flex-direction:column;
+  border:1px solid var(--color-border-strong); border-radius:9px; padding:6px; overflow:hidden;
+  color:var(--color-text); background:var(--color-surface); box-shadow:0 10px 32px #012f4226;
+  font:15px/1.35 Arial,sans-serif;
+}
+.template-menu label {padding:7px; border:1px solid var(--color-focus); border-radius:6px}
+.template-menu input {flex:1; min-width:0; border:0; outline:0; font:inherit; background:transparent}
+.template-menu [role=listbox] {overflow:auto; overscroll-behavior:contain; margin-top:4px}
+.template-menu [role=option], .template-menu [role=status] {padding:9px; border-radius:5px}
+.template-menu [role=option] {cursor:pointer}
+.template-menu [aria-selected=true] {font-weight:bold; color:var(--color-action-strong)}
+.template-menu [data-active=true], .template-menu [role=option]:hover {background:var(--color-action-soft)}

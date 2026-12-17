@@ -107,6 +107,24 @@ class LetterTests(unittest.TestCase):
             text = read_text(WordTemplate(path, FILTERS).render(context))
             self.assertIn("123/25/001-СД сообщаем", text)
 
+    def test_mixed_accounts_and_wrapping(self):
+        from app.letters import FILTERS, letter_context
+        doc = store.letter_documents("a")[0]
+        doc["accounts"][1].update(closed=True, closed_date="2026-08-05")
+        doc["accounts"].append(dict(closed=True, fields=[
+            dict(key="account_number", value="40817810000000000003", verified=True)]))
+        context = letter_context(doc)
+        context["fields"].update(osp_name="Главное управление Федеральной службы судебных приставов по г. Москве",
+                                 osp_address="Москва", incoming_number="123")
+        for path in TEMPLATE.parent.glob("*.docx"):
+            output = WordTemplate(path, FILTERS).render(context)
+            text = read_text(output)
+            self.assertIn("40817810000000000001", text)
+            self.assertIn("счёт № 40817810000000000002 закрыт 05.08.2026, счёт № 40817810000000000003 закрыт.", text)
+            self.assertEqual(text.count("40817810000000000002"), 1)
+            with ZipFile(BytesIO(output)) as letter:
+                self.assertGreaterEqual(letter.read("word/document.xml").count(b"<w:br"), 2)
+
     def test_split_word_runs(self):
         template = WordTemplate(TEMPLATE, {})
         template.parts["word/document.xml"] = (
@@ -126,6 +144,28 @@ class LetterTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 letters("a", "session")
             self.assertEqual(error.exception.status_code, 422)
+
+    def test_independent_catalog_titles(self):
+        import json
+        from app.letter_catalog import load_catalog
+        with tempfile.TemporaryDirectory() as folder, patch("app.letter_catalog.TEMPLATES", Path(folder)):
+            path = Path(folder) / "catalog.json"
+            (Path(folder) / "reply.docx").touch()
+            path.write_text(json.dumps({"reply": {"label": "Длинная подпись", "filename": "Ответ"}}))
+            self.assertEqual(load_catalog()["reply"]["filename"], "Ответ")
+            path.write_text(json.dumps({"reply": "Старый формат"}))
+            self.assertEqual(load_catalog()["reply"]["label"], "Старый формат")
+            path.write_text(json.dumps({"reply": {"label": "Ответ", "filename": " "}}))
+            with self.assertRaises(ValueError):
+                load_catalog()
+
+    def test_template_underscores_are_preserved(self):
+        from app.letters import letter_filename
+        doc = {"template_key": "custom", "fields": [
+            {"key": "incoming_number", "value": "001"},
+            {"key": "client_full_name", "value": "Иванов Игорь"}]}
+        with patch.dict("app.letters.CATALOG", {"custom": {"label": "Для закрытых счетов", "filename": "Ответ_ФССП"}}):
+            self.assertEqual(letter_filename(doc, set()), "001 Иванов Игорь Ответ_ФССП.docx")
 
     def test_safe_numbered_names(self):
         from app.letters import letter_filename

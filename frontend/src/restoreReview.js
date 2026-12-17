@@ -3,7 +3,7 @@ import { prepareReview } from './reviewSchema.js';
 // Registry values are authoritative. OCR only restores pages and source locations.
 export function restoreReview(document, personId, directFields, scan) {
   const draft = prepareReview({
-    ...document, direct_fields: directFields, document_id: document.id,
+    ...document, attempt_id: scan.attempt_id, direct_fields: directFields, document_id: document.id,
     person_id: personId, status: 'processed', pages: scan.pages,
     source_sha256: scan.source_sha256, layouts: scan.layouts ?? document.layouts,
     legacySource: !document.source_sha256, returned: true,

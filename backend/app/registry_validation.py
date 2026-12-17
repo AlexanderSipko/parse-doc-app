@@ -27,6 +27,13 @@ DATE_FIELDS = ("incoming_date", "resolution_date", "proceeding_date")
 AMOUNT_FIELDS = ("enforcement_amount", "remaining_amount", "principal_debt", "enforcement_fee")
 
 
+def closure_cells(account):
+    if not account.get("closed"):
+        return "", ""
+    value = account.get("closed_date")
+    return "Да", date.fromisoformat(value).strftime("%d.%m.%Y") if value else ""
+
+
 def registry_cell(key, value):
     if key == "incoming_date" and value and valid_date(value):
         return date.fromisoformat(value).strftime("%d.%m.%Y")
@@ -94,7 +101,8 @@ def process_payload(payload):
         "debtor_type": payload.get("debtor_type"),
         "fields": [item for item in payload["fields"] if item["key"] in REQUIRED_FIELDS + DIRECT_FIELDS + DEBTOR_FIELDS],
         "accounts": [
-            {"fields": [item for item in account["fields"] if item["key"] == "account_number"]}
+            {"fields": [item for item in account["fields"] if item["key"] == "account_number"],
+             "closed": account.get("closed", False), "closed_date": account.get("closed_date")}
             for account in payload["accounts"]
         ],
     }

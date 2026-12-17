@@ -44,7 +44,7 @@ function CredentialsForm({ profile, pending, onSave }) {
       onSave(login, password);
       setPassword('');
     }}>
-      <label>Логин <input value={login} required maxLength={64} onChange={event => setLogin(event.target.value)} /></label>
+      <label>Логин или почта <input value={login} required maxLength={254} inputMode="email" autoCapitalize="none" onChange={event => setLogin(event.target.value)} /></label>
       <label>Новый пароль <input type="password" value={password} required minLength={8} maxLength={128}
         autoComplete="new-password" onChange={event => setPassword(event.target.value)} /></label>
       <button className="subtle" disabled={pending}>Сохранить</button>
@@ -165,8 +165,8 @@ export function Administration({ onRegistryCleared, active, definitions, onProfi
           <input value={name} maxLength={100} required placeholder="Имя сотрудника"
             onChange={event => setName(event.target.value)} />
         </label>
-        <label>Логин
-          <input value={login} maxLength={64} required autoComplete="off" placeholder="Например, ivanov"
+        <label>Логин или почта
+          <input value={login} maxLength={254} inputMode="email" autoCapitalize="none" required autoComplete="off" placeholder="ivanov или ivanov@example.ru"
             onChange={event => setLogin(event.target.value)} />
         </label>
         <label>Пароль

@@ -10,6 +10,9 @@ from xml.parsers.expat import ExpatError
 from jinja2 import TemplateError
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
+from uuid import UUID
+
+from . import operation_events
 
 from .incoming_numbers import DuplicateIncomingNumber
 from .osp_directory import DirectoryConflict
@@ -19,8 +22,11 @@ from .word_template import DOCX_TYPE
 from .source_document import SheetLayout
 from .sessions import SessionCookie
 from .subjects import SUBJECTS
-from .registry_validation import registry_cell, DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account
-from .registry_store import delete_returned, choose_templates, RegistryConflict, field_value, list_people, save_document, transition_batch, transition_document
+from .registry_validation import closure_cells, registry_cell, DIRECT_FIELDS, REQUIRED_FIELDS, invalid_mask_keys, optional_proceeding_date, valid_account, valid_date
+from .registry_store import (
+    connection, delete_returned, choose_templates, RegistryConflict, field_value, list_people,
+    save_document, transition_batch, transition_document,
+)
 
 router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
 
@@ -33,6 +39,8 @@ class ReviewField(BaseModel):
 
 
 class ReviewAccount(BaseModel):
+    closed: bool = False
+    closed_date: str | None = None
     fields: list[ReviewField] = Field(max_length=20)
 
 
@@ -41,7 +49,28 @@ class RecognitionSnapshot(BaseModel):
     accounts: list[str] = Field(max_length=100)
 
 
+class ReviewTiming(BaseModel):
+    operation_id: UUID
+    visible_ms: int = Field(ge=0, le=2**53-1)
+
+
+class ReviewActivity(ReviewTiming):
+    document_id: str = Field(min_length=1, max_length=100)
+    mode: Literal[1, 2]
+    action: Literal["review_start", "review_pause", "review_resume"]
+
+
+@router.post("/activity")
+def activity(data: ReviewActivity, session: SessionCookie = None):
+    actor = require_grant(session, "verify1" if data.mode == 1 else "verify")
+    with connection() as db:
+        operation_events.record(db, data.document_id, actor, session, data.action,
+                                operation=data.operation_id, duration=data.visible_ms)
+    return {"ok": True}
+
+
 class ReviewSubmission(BaseModel):
+    timing: ReviewTiming | None = None
     correction: bool = False
     recognition: RecognitionSnapshot | None = None
     source_sha256: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
@@ -88,10 +117,15 @@ def submit(submission: ReviewSubmission, session: SessionCookie = None):
         raise HTTPException(422, f"Неверный формат: {', '.join(invalid)}")
     if any(str(item["value"] or "").strip() and not item["verified"] for item in fields):
         raise HTTPException(422, "Подтвердите заполненные поля")
+    for account in accounts:
+        closed_date = account["closed_date"]
+        if closed_date and (not account["closed"] or not valid_date(closed_date)):
+            raise HTTPException(422, "Проверьте отметку и дату закрытия счёта")
     if not all(valid_account(account["fields"]) for account in accounts):
         raise HTTPException(422, "Проверьте каждый счёт должника. Номер должен содержать 20 цифр.")
     try:
         return save_document(submission.document_id, submission.filename, fields, accounts, None if submission.debtor_type == "person" else submission.person_id, actor_id, submission.mode, submission.debtor_type,
+                             session=session, timing=submission.timing.model_dump(mode="json") if submission.timing else None,
                              correction=submission.correction, osp_revision=submission.osp_revision, source_sha256=submission.source_sha256,
                              recognition=submission.recognition.model_dump() if submission.recognition else None,
                              layouts={k: v.model_dump() for k, v in submission.layouts.items()})
@@ -137,7 +171,7 @@ def transition(
 ):
     actor_id = require_grant(session, TRANSITION_GRANTS[action])
     try:
-        return transition_document(document_id, action, actor_id)
+        return transition_document(document_id, action, actor_id, session)
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -154,7 +188,7 @@ def change_batch(
 ):
     actor = require_grant(session, TRANSITION_GRANTS[action])
     try:
-        return transition_batch(selection.ids, action, actor)
+        return transition_batch(selection.ids, action, actor, session)
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -206,7 +240,7 @@ def workbook_response(kind, ids):
     sheet.append(["Карточка", "Документ", "Статус", "Обновлено", *columns.values(), "Номера счетов"])
     sheet.cell(1, sheet.max_column + 1, "ID поступления")
     details = workbook.create_sheet("Счета")
-    details.append(["ID поступления", "ФИО или наименование должника", "Номер постановления", "Номер счёта"])
+    details.append(["ID поступления", "ФИО или наименование должника", "Номер постановления", "Номер счёта", "Счёт закрыт", "Дата закрытия"])
     for person, document in documents:
         values = {field["key"]: field["value"] for field in document["fields"]}
         accounts = [
@@ -214,7 +248,7 @@ def workbook_response(kind, ids):
         ]
         for account in document["accounts"]:
             details.append([document["id"], values.get("client_full_name"), values.get("resolution_number"),
-                            field_value(account["fields"], "account_number")])
+                            field_value(account["fields"], "account_number"), *closure_cells(account)])
         sheet.append([
             values.get("client_full_name") or person["name"], document["filename"], document["status"], document["updated_at"],
             *(registry_cell(key, values.get(key)) for key in columns), ", ".join(accounts), document["id"],
@@ -258,9 +292,9 @@ def select_template(document_id: str, choice: TemplateChoice, session: SessionCo
 
 
 def _save_templates(ids, key, session):
-    require_grant(session, "print")
+    actor = require_grant(session, "print")
     try:
-        return choose_templates(ids, key)
+        return choose_templates(ids, key, actor, session)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except RegistryConflict as exc:
@@ -269,19 +303,23 @@ def _save_templates(ids, key, session):
 
 @router.post("/letters/selection")
 def selected_letters(selection: Selection, session: SessionCookie = None):
-    require_grant(session, "print")
-    return _letter_response(ids=set(selection.ids))
+    actor = require_grant(session, "print")
+    return _letter_response(actor, session, ids=set(selection.ids))
 
 
 @router.get("/letters")
 def letters(document_id: str | None = None, session: SessionCookie = None, template: str | None = None):
-    require_grant(session, "print")
-    return _letter_response(document_id, template)
+    actor = require_grant(session, "print")
+    return _letter_response(actor, session, document_id, template)
 
 
-def _letter_response(document_id=None, template=None, ids=None):
+def _letter_response(actor, session, document_id=None, template=None, ids=None):
     try:
-        filename, content = letter_download(document_id, template, ids)
+        rendered = []
+        filename, content = letter_download(document_id, template, ids, rendered)
+        with connection() as db:
+            for doc_id in rendered:
+                operation_events.record(db, doc_id, actor, session, "letter_generated")
     except RegistryConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except (TemplateError, InvalidOperation, ValueError, BadZipFile, ExpatError, OSError) as exc:

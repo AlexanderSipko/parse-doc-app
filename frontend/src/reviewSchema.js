@@ -197,7 +197,7 @@ export function parseIncomingPair(value) {
 }
 
 const masks = {
-  incomingNumber: { format: 'Например, 12-345678', description: 'Свободный формат без пробелов. Сохраняйте ведущие нули.',
+  incomingNumber: { format: 'Например, 10-345678', description: 'Свободный формат без пробелов. Сохраняйте ведущие нули.',
     hint: 'Введите номер без пробелов', matches: value => /^\S+$/u.test(value) },
   incomingDate: { format: 'ДД.ММ.ГГГГ', description: 'Сегодня или ранее по московскому времени.',
     hint: 'Укажите дату не позднее сегодняшней', matches: value => masks.date.matches(value) && value <= todayMoscow() },

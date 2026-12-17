@@ -13,7 +13,7 @@ from . import osp_directory
 from .access_labels import ROUTES
 
 from .config import ADMIN_LOGIN, ADMIN_PASSWORD, PRESENCE_WINDOW_SECONDS, SESSION_COOKIE_SECURE, SESSION_SECONDS
-from .letter_catalog import CATALOG
+from .letter_catalog import TEMPLATE_LABELS
 from .ocr_settings import OcrSettings, load_settings
 from .registry_store import connection
 from .registry_validation import DIRECT_FIELDS
@@ -86,7 +86,7 @@ def _profile(db, profile_id):
     """, (profile_id,)).fetchone()
     if row is None:
         raise HTTPException(403, "Профиль не найден")
-    return {**_serialize(row), "direct_fields": DIRECT_FIELDS, "letter_templates": list(CATALOG.items())}
+    return {**_serialize(row), "direct_fields": DIRECT_FIELDS, "letter_templates": list(TEMPLATE_LABELS.items())}
 
 
 def require_session(session):
@@ -110,12 +110,12 @@ def _require_admin(db, session):
 
 
 class LoginInput(BaseModel):
-    login: str = Field(min_length=1, max_length=64)
+    login: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=128)
 
 
 class CredentialsInput(BaseModel):
-    login: str = Field(min_length=1, max_length=64)
+    login: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=8, max_length=128)
 
 
@@ -132,10 +132,22 @@ class GrantInput(BaseModel):
     grants: list[Grant] = Field(max_length=5)
 
 
+def valid_login(login):
+    if "@" not in login:
+        return bool(re.fullmatch(r"[a-z0-9_.-]{1,64}", login))
+    local, domain = login.split("@", 1)
+    if len(local) > 64 or not re.fullmatch(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*", local):
+        return False
+    return "." in domain and all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in domain.split(".")
+    )
+
+
 def _set_credentials(db, target_id, data):
     login = data.login.strip().lower()
-    if not re.fullmatch(r"[a-z0-9_.-]{1,64}", login):
-        raise HTTPException(422, "Логин: латинские буквы, цифры, точка, дефис или подчёркивание")
+    if not valid_login(login):
+        raise HTTPException(422, "Введите логин или адрес почты вида ivanov@example.ru")
     try:
         set_credentials(db, target_id, login, data.password)
     except sqlite3.IntegrityError as exc:
@@ -324,6 +336,7 @@ def clear_registry(data: RegistryClearInput, session: SessionCookie = None):
     with connection() as db:
         _initialize(db)
         _require_admin(db, session)
+        db.execute("DELETE FROM operation_events")
         db.execute("DELETE FROM workflow_events")
         db.execute("DELETE FROM printed_documents")
         deleted = db.execute("DELETE FROM documents").rowcount

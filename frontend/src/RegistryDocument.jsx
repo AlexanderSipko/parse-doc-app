@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ArrowRight, ChevronRight, Copy, Download, X } from 'lucide-react';
+import { groupedAccount } from './accountDisplay.js';
 import { modeTitle } from './verificationModes.js';
 import { reviewSections } from './reviewSchema.js';
 import { columns, nextActions, previousAction, statuses, registryDate, valueOf } from './registryWorkflow.js';
@@ -38,13 +39,22 @@ function ReadOnlyFields({ document, onCopy }) {
         ? { ...field, value: registryDate(field.value) } : field),
   }));
   groups.push({ title: 'Счета должника', fields: document.accounts.flatMap((account, index) =>
-    account.fields.map(field => ({ ...field, key: 'account-' + index + field.key, label: 'Счёт ' + (index + 1) }))) });
+    account.fields.map(field => ({
+      ...field,
+      key: 'account-' + index + field.key,
+      label: 'Счёт ' + (index + 1),
+      closed: account.closed,
+      closedDate: registryDate(account.closed_date),
+      groups: groupedAccount(field.value).split(' '),
+    }))) });
   return groups.map(({ title, fields }) => fields.length > 0 && <section key={title}>
     <h3>{title}</h3>
     <dl className="registry-values">
-      {fields.map(field => <div key={field.key}>
-        <dt>{field.label}</dt>
-        <dd><span>{field.value || '—'}</span>{onCopy && field.value && <button type="button" className="subtle"
+      {fields.map(field => <div key={field.key} className={field.closed ? 'closed-account' : undefined}>
+        <dt>{field.label}{field.closed && <strong> · закрыт {field.closedDate}</strong>}</dt>
+        <dd><span>{field.groups && field.value
+          ? field.groups.map((digits, i) => <span className="account-digits" key={i}>{digits}</span>)
+          : field.value || '—'}</span>{onCopy && field.value && <button type="button" className="subtle"
           title="Копировать" aria-label={'Копировать ' + field.label}
           onClick={() => onCopy(field.value)}><Copy size={15} /></button>}</dd>
       </div>)}

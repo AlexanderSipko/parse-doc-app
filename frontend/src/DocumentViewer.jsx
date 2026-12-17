@@ -10,7 +10,8 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
   const [preview, setPreview] = useState(null);
   // Preview only the difference from the rotation already applied by OCR.
   const [angles, setAngles] = useState({});
-  const sheetKey = page => current.document_id + '-' + page.sheet;
+  const version = current?.attempt_id ?? current?.document_id;
+  const sheetKey = page => version + '-' + page.sheet;
   const angle = page => angles[sheetKey(page)] ?? current.layouts?.[page.sheet]?.rotation ?? 0;
   const pages = current?.pages ?? [];
 
@@ -71,7 +72,7 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
       top: viewer.scrollTop + box.top - viewport.top - (viewer.clientHeight - box.height) / 2,
       behavior: 'smooth',
     });
-  }, [active, selection, showMarkup, visible, current?.document_id]);
+  }, [active, selection, showMarkup, visible, version]);
 
   const accounts = current?.accounts ?? [];
   const fields = [
@@ -146,10 +147,10 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
             {page.sheet !== page.page || page.part > 1 || current.layouts?.[page.sheet]?.split && current.layouts[page.sheet].split !== 'none'
               ? ' · лист ' + page.sheet + ', часть ' + page.part : ''}
           </span>
-        {onCorrect && page.part === 1 && <SheetControls key={current.document_id + '-' + page.sheet}
+        {onCorrect && page.part === 1 && <SheetControls key={version + '-' + page.sheet}
           rotation={angle(page)} rotate={value => setAngles(old => ({ ...old, [sheetKey(page)]: value }))}
           sheet={page.sheet} layout={current.layouts?.[page.sheet]} busy={busy} onCorrect={onCorrect} />}
-        <PageText key={current.document_id} page={page} />
+        <PageText key={version} page={page} />
         </div>
         <RotatedPage page={page} zoom={zoom} degrees={angle(page) - (current.layouts?.[page.sheet]?.rotation ?? 0)}>
           <img draggable={false} src={page.preview_data || preview} alt="Страница документа" />
@@ -162,7 +163,7 @@ export default function DocumentViewer({ busy, onCorrect, current, source, activ
         </RotatedPage>
       </div>)}
     </div>}
-    {visible && magnify && pages.length > 0 && <DocumentLens key={current.document_id} viewer={viewerPages}
+    {visible && magnify && pages.length > 0 && <DocumentLens key={version} viewer={viewerPages}
       onClose={() => setMagnify(false)} />}
     <footer><span><i /> Область выбранного поля</span><span>{magnify ? 'Двигайте лупу мышью, меняйте размер за правый нижний угол.' : 'Зажмите левую кнопку мыши и двигайте документ'}</span></footer>
   </section>;

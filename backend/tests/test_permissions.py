@@ -75,6 +75,79 @@ class PermissionsTests(unittest.TestCase):
         self.denied(api.export, "history", None)
         self.assertEqual(api.people("history", self.session)[0]["documents"][0]["status"], "printed")
 
+    def test_operation_log_with_retry_and_print(self):
+        import asyncio
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from uuid import UUID
+        from app import main
+        from app.sessions import token_hash
+
+        self.grant("verify1", "print")
+        async def mock_scan(*args):
+            return dict(status="processed", attempt=dict(
+                started_at="2026-01-01T10:00:00+00:00", ended_at="2026-01-01T10:00:01.250+00:00",
+                duration_ms=1250))
+
+        def scan(previous=None):
+            data = asyncio.run(main.parse_documents(
+                files=[object()], layout='{"1":{"rotation":90}}' if previous else "{}",
+                expected_sha256=None, operation_id=UUID(previous["operation_id"]) if previous else None,
+                original_id=previous["document_id"] if previous else None, mode=1, session=self.session))
+            return data["results"][0]
+
+        with patch.object(main, "_parse_upload", mock_scan):
+            first = scan()
+            doc_id = first["document_id"]
+            operation = first["operation_id"]
+            api.activity(api.ReviewActivity(document_id=doc_id, operation_id=operation,
+                         mode=1, action="review_start", visible_ms=0), self.session)
+            second = scan(first)
+        self.assertEqual(second["operation_id"], operation)
+        self.assertNotEqual(second["attempt_id"], first["attempt_id"])
+        timing = dict(operation_id=operation, visible_ms=3456)
+        fields = [dict(key="incoming_number", label="СЭД", value="001")]
+        for _ in range(2):
+            store.save_document(doc_id, "a.pdf", fields, [], mode=1, actor_id=self.uid,
+                                timing=timing, session=self.session)
+        api.transition(doc_id, "print", self.admin)
+        book = load_workbook(BytesIO(access.export_registry(self.admin).body))
+        rows = list(book["События"].values)[1:]
+        stats = book["Статистика"]
+        self.assertEqual(stats["C3"].value, "=SUM('События'!$O$2:$O$10)")
+        self.assertEqual(stats["C6"].value, """=IFERROR(AVERAGE('События'!$P$2:$P$10),"")""")
+        self.assertEqual([row[15] for row in rows if row[15] is not None], [3.456])
+        self.assertEqual(stats["A21"].value, self.uid)
+        self.assertEqual(stats["G21"].data_type, "f")
+        self.assertEqual({row[1] for row in rows}, {operation})
+        self.assertEqual({row[3] for row in rows}, {"001"})
+        self.assertEqual([row[12] for row in rows if row[9] == "recognition_end"], [1.25, 1.25])
+        self.assertEqual([row[13] for row in rows if row[9] == "verify"], [3.456])
+        self.assertEqual(rows[-1][9], "print")
+        self.assertEqual(rows[0][5], self.uid)
+        self.assertNotIn(rows[0][4], [self.session, token_hash(self.session), None])
+        self.assertNotEqual(rows[0][4], rows[-1][4])
+        access.clear_registry(access.RegistryClearInput(confirm="CLEAR_REGISTRY"), self.admin)
+        with store.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 0)
+
+    def test_empty_statistics(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        report = load_workbook(BytesIO(access.export_registry(self.admin).body))
+        sheet = report["Статистика"]
+        self.assertEqual(sheet.max_row, 20)
+        self.assertEqual(sheet["C3"].value, "=SUM('События'!$O$2:$O$2)")
+        self.assertIn("IFERROR", sheet["C6"].value)
+        self.assertEqual(report.calculation.calcMode, "auto")
+
+    def test_email_login(self):
+        access.create_profile(access.ProfileInput(
+            name="Сотрудник", login="Test.User+1@example.ru", password="local-test-123"), self.admin)
+        self.assertTrue(self.login("test.user+1@example.ru", "local-test-123"))
+        for bad in ("user@", "a@@example.ru", "user@.ru", "user name@example.ru", "a@bad..ru"):
+            self.assertFalse(access.valid_login(bad))
+
     def test_direct_company_print_then_archive(self):
         from app.registry_validation import DATE_FIELDS
 
@@ -99,6 +172,10 @@ class PermissionsTests(unittest.TestCase):
             api.submit(submission, self.session)
         self.assertIn("client_inn", missing.exception.detail)
         inn.value = "0123456789"
+        submission.accounts[0].closed_date = "2026-08-05"
+        with self.assertRaises(HTTPException):
+            api.submit(submission, self.session)
+        submission.accounts[0].closed = True
         self.assertEqual(api.submit(submission, self.session)["status"], "checked")
         choice = api.TemplateChoice(key="notice")
         self.denied(api.select_template, "doc", choice)
@@ -110,11 +187,12 @@ class PermissionsTests(unittest.TestCase):
         from urllib.parse import unquote
         # The administrator downloads the operator's letter.
         response = api.letters("doc", self.admin)
-        self.assertIn("filename*=UTF-8''001-СЭД-23_15.01.2025.docx", unquote(response.headers["content-disposition"]))
+        self.assertIn("filename*=UTF-8''001-СЭД-23 ООО «Пример» Ответ на постановление.docx", unquote(response.headers["content-disposition"]))
         with ZipFile(BytesIO(response.body)) as letter:
             xml = letter.read("word/document.xml").decode()
             self.assertIn("Тест (operator)", xml)
             self.assertIn("001-СЭД/23", xml)
+            self.assertIn("счёт № 40702810000000000001 закрыт 05.08.2026", xml)
             self.assertIn("ул. Примерная, 42", xml)
             self.assertNotIn("{{", xml)
         self.assertEqual(api.people("active", self.session)[0]["documents"][0]["status"], "checked")
@@ -122,8 +200,8 @@ class PermissionsTests(unittest.TestCase):
         with ZipFile(BytesIO(api.letters("doc", self.session, "notice").body)) as letter:
             self.assertIn("УВЕДОМЛЕНИЕ О СЧЕТАХ", letter.read("word/document.xml").decode())
         with ZipFile(BytesIO(api.letters(session=self.admin).body)) as archive:
-            self.assertEqual(archive.namelist(), ["001-СЭД-23_15.01.2025.docx"])
-            with ZipFile(BytesIO(archive.read("001-СЭД-23_15.01.2025.docx"))) as letter:
+            self.assertEqual(archive.namelist(), ["001-СЭД-23 ООО «Пример» Уведомление о счетах.docx"])
+            with ZipFile(BytesIO(archive.read("001-СЭД-23 ООО «Пример» Уведомление о счетах.docx"))) as letter:
                 self.assertIn("Тест (operator)", letter.read("word/document.xml").decode())
         api.transition("doc", "back_to_control", self.session)
         self.assertEqual(api.people("active", self.session)[0]["documents"][0]["status"], "returned")
@@ -316,7 +394,12 @@ class PermissionsTests(unittest.TestCase):
         store.transition_document("first", "print", self.uid)
         store.save_document("legacy", "b.pdf", fields[1:], [], mode=2)
         report = load_workbook(BytesIO(access.export_registry(self.admin).body))
-        self.assertEqual(report.sheetnames, ["Документы", "Счета", "Сверка полей", "Операции"])
+        self.assertEqual(report.sheetnames, ["Документы", "Счета", "Сверка полей", "Операции", "События", "Статистика"])
+        self.assertEqual(report["События"]["O2"].value, 1)
+        self.assertEqual(report["События"]["O4"].value, 0)
+        self.assertEqual(report["Статистика"]["C5"].value, "=C4-C3")
+        self.assertEqual(report["Статистика"]["C6"].data_type, "f")
+        self.assertEqual(report["Статистика"]["A21"].value, self.uid)
         self.assertEqual(report["Документы"].max_row, 3)
         self.assertEqual(report["Счета"]["C2"].value, "222")
         self.assertEqual(report["Операции"].max_row, 5)

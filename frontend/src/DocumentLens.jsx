@@ -11,7 +11,7 @@ const contrastLevels = [
 
 export default function DocumentLens({ viewer, onClose }) {
   const [factor, setFactor] = useState(2);
-  const [contrast, setContrast] = useState(false);
+  const [contrast, setContrast] = useState(true);
   const [level, setLevel] = useState(2);
   const { slope, intercept, sharpness } = contrastLevels[level - 1];
   const lens = useRef(null);

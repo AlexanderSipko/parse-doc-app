@@ -30,9 +30,19 @@ export function exportUrl(kind, documentId) {
   return `${root}/exports/${kind}${query}`;
 }
 
+export function notifyActivity(event) {
+  return fetch(API_BASE + '/api/v1/registry/activity', {
+    method: 'POST', credentials: 'include', keepalive: true,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(event),
+  }).then(response => {
+    if (!response.ok) throw new Error(String(response.status));
+  }).catch(error => console.warn('Не удалось записать событие проверки', error));
+}
+
 export function saveReview(document, personId, confirmedRevision) {
   const fields = items => items.map(({ key, label, value, verified }) => ({ key, label, value, verified }));
   return request('/documents', {
+    timing: document.clock?.snapshot(),
     correction: Boolean(document.person_id),
     recognition: recognitionSnapshot(document),
     source_sha256: document.source_sha256,
@@ -44,7 +54,10 @@ export function saveReview(document, personId, confirmedRevision) {
     filename: document.filename,
     person_id: personId || null,
     fields: fields(document.fields),
-    accounts: document.accounts.map(account => ({ fields: fields(account.fields) })),
+    accounts: document.accounts.map(account => ({
+      fields: fields(account.fields), closed: Boolean(account.closed),
+      closed_date: account.closed ? account.closed_date || null : null,
+    })),
   });
 }
 

@@ -43,7 +43,7 @@ export default function RestoreOriginal({ document, profile, onOpen, onClose, on
     setError('');
     setPending(true);
     try {
-      const [scan] = await recognizeDocuments([file], { ...profile, mode: document.mode },
+      const [scan] = await recognizeDocuments([file], { ...profile, mode: document.mode, document_id: document.id },
         document.layouts, document.source_sha256);
       if (scan.status !== 'processed' || !scan.pages.length) throw new Error(scan.error || 'Нет страниц для просмотра.');
       onOpen(scan, file);

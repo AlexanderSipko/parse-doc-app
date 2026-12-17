@@ -137,9 +137,28 @@ function AmountInput({ field, onFocus, onChange }) {
 }
 
 export function AccountCard({ account, index, active, onActivate, onChange, onDelete, onShowSource }) {
-  return <div className="account"><b>Счёт {index + 1}</b>
-    {account.fields.map((field, i) => <Field key={`${field.key}-${i}`} field={field} active={active === `${field.key}-${index}`} onFocus={() => onActivate(`${field.key}-${index}`)} onShowSource={() => onShowSource(`${field.key}-${index}`)} onChange={value => onChange(i, item => editField(item, value))}
-      onConfirm={() => onChange(i, item => ({ ...item, verified: true }))} />)}
+  function editNumber(index, change) {
+    onChange(current => ({
+      ...current, fields: current.fields.map((field, i) => i === index ? change(field) : field),
+    }));
+  }
+
+  return <div className="account">
+    <div className="account-state">
+      <b>Счёт {index + 1}</b>
+      <label><input type="checkbox" checked={Boolean(account.closed)} onChange={event => {
+        const closed = event.target.checked;
+        onChange(current => ({ ...current, closed, closed_date: null }));
+      }} /> Счёт закрыт</label>
+    </div>
+    {account.closed && <label className="closure-date">Дата закрытия (необязательно)
+      <input type="date" value={account.closed_date ?? ''} onChange={event => {
+        const date = event.target.value || null;
+        onChange(current => ({ ...current, closed_date: date }));
+      }} />
+    </label>}
+    {account.fields.map((field, i) => <Field key={`${field.key}-${i}`} field={field} active={active === `${field.key}-${index}`} onFocus={() => onActivate(`${field.key}-${index}`)} onShowSource={() => onShowSource(`${field.key}-${index}`)} onChange={value => editNumber(i, item => editField(item, value))}
+      onConfirm={() => editNumber(i, item => ({ ...item, verified: true }))} />)}
     <button className="delete" onClick={onDelete}><Trash2 size={14} /> Удалить счёт</button>
   </div>;
 }

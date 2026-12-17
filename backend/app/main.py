@@ -18,6 +18,8 @@ from .sessions import SessionCookie
 from .config import ALLOWED_EXTENSIONS, CPU_WORKERS, MAX_BATCH_FILES, MAX_FILE_BYTES, MAX_PAGES
 from .ocr_settings import load_settings
 from .pipeline import process_document
+from .registry_store import connection
+from .operation_events import record
 from .registry_api import router as registry_router
 from .upload_limits import UploadLimits
 
@@ -72,9 +74,11 @@ async def _parse_upload(upload: UploadFile, layouts, ocr, expected_sha256=None) 
 async def parse_documents(
     files: list[UploadFile] = File(...), layout: str = Form("{}"),
     expected_sha256: str | None = Form(None, pattern="^[a-f0-9]{64}$"),
+    operation_id: uuid.UUID | None = Form(None),
+    original_id: str | None = Form(None, min_length=1, max_length=100),
     mode: int = Form(2, ge=1, le=2), session: SessionCookie = None,
 ) -> dict[str, Any]:
-    require_grant(session, "verify1" if mode == 1 else "verify")
+    actor = require_grant(session, "verify1" if mode == 1 else "verify")
     if len(files) > MAX_BATCH_FILES:
         raise HTTPException(413, f"В пакете разрешено до {MAX_BATCH_FILES} файлов")
 
@@ -87,7 +91,28 @@ async def parse_documents(
     layouts = {key: value.model_dump() for key, value in settings.items()}
     # gather preserves input order. Each upload reports its own failure.
     ocr = load_settings()
-    results = await asyncio.gather(*(_parse_upload(upload, layouts, ocr, expected_sha256) for upload in files))
+    if (operation_id or original_id) and len(files) != 1:
+        raise HTTPException(422, "Повторная обработка доступна для одного документа")
+
+    async def recognize(upload):
+        operation = str(operation_id or uuid.uuid4())
+        doc_id = original_id or str(uuid.uuid4())
+        attempt = str(uuid.uuid4())
+
+        def log(action, **details):
+            with connection() as db:
+                record(db, doc_id, actor, session, action, operation=operation, attempt=attempt, **details)
+
+        await asyncio.to_thread(log, "recognition_retry" if operation_id else "recognition_requested")
+        result = await _parse_upload(upload, layouts, ocr, expected_sha256)
+        timing = result.pop("attempt", {})
+        if timing:
+            await asyncio.to_thread(log, "recognition_start", at=timing["started_at"])
+        action = "recognition_end" if result["status"] == "processed" else "recognition_error"
+        await asyncio.to_thread(log, action, duration=timing.get("duration_ms"), at=timing.get("ended_at"))
+        return {**result, "operation_id": operation, "document_id": doc_id, "attempt_id": attempt}
+
+    results = await asyncio.gather(*(recognize(upload) for upload in files))
     return {
         "batch_id": str(uuid.uuid4()),
         "engine": "cpu",

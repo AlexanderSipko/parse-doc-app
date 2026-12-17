@@ -27,7 +27,7 @@ export default function Login({ onLogin, startupError }) {
     <form className="profile-card login-card" onSubmit={submit}>
       <h1 className="login-brand"><img src={logo} width="48" height="48" alt="" />{APP_NAME}</h1>
       <p>{APP_SUBTITLE}</p>
-      <label>Логин<input value={login} required autoComplete="username" onChange={event => setLogin(event.target.value)} /></label>
+      <label>Логин или почта<input autoCapitalize="none" maxLength={254} value={login} required autoComplete="username" onChange={event => setLogin(event.target.value)} /></label>
       <label>Пароль<input type="password" value={password} required autoComplete="current-password"
         onChange={event => setPassword(event.target.value)} /></label>
       {(error || startupError) && <p role="alert">{error || startupError}</p>}

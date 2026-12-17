@@ -24,6 +24,8 @@ class RegistryBatchTests(unittest.TestCase):
             fields = [dict(key=k, label=k, value=v) for k, v in data.items()]
             accounts = [{'fields': [dict(key='account_number', value='40817810000000000001'),
                                     dict(key='bik', value='012345678')]}]
+            if key == 'b':
+                accounts[0].update(closed=True, closed_date='2026-08-05')
             store.save_document(key, 'same.pdf', fields, accounts, actor_id=1)
 
     def test_identity_and_rollback(self):
@@ -45,7 +47,9 @@ class RegistryBatchTests(unittest.TestCase):
         self.assertEqual(book.active.max_row, 2)
         self.assertEqual(book.active[2][-1].value, 'b')
         self.assertEqual(book['Счета']['A2'].value, 'b')
-        self.assertEqual(book['Счета'].max_column, 4)
+        self.assertEqual(book['Счета'].max_column, 6)
+        self.assertEqual(book['Счета']['E2'].value, 'Да')
+        self.assertEqual(book['Счета']['F2'].value, '05.08.2026')
         self.assertEqual(book['Счета']['D2'].value, '40817810000000000001')
         self.assertFalse(store.list_people('history'))
         store.transition_batch(['a', 'b'], 'print', 4)

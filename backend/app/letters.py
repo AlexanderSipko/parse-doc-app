@@ -29,28 +29,35 @@ def letter_context(document):
     if not document["accounts"]:
         raise RegistryConflict("В документе нет счетов должника.")
     accounts = []
+    account_details = []
     for account in document["accounts"]:
         number = next((f["value"] for f in account["fields"]
                        if f["key"] == "account_number" and f.get("verified")), None)
         if not number:
             raise RegistryConflict("Проверьте номера счетов перед формированием письма.")
         accounts.append(number)
-    return dict(fields=fields, accounts=accounts, document_id=document["id"], filename=document["filename"],
+        account_details.append(dict(number=number, closed=account.get("closed", False),
+                                    closed_date=account.get("closed_date")))
+    return dict(fields=fields, accounts=accounts, account_details=account_details, document_id=document["id"], filename=document["filename"],
                 verifier_name=document.get("verifier_name", ""), verifier_login=document.get("verifier_login", ""))
 
 
 def letter_filename(doc, used):
     # Use a flat portable filename, even for incoming numbers containing slashes.
     number = field_value(doc["fields"], "incoming_number")
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", number).strip(" .-")
-    stem = stem.encode("utf-8")[:230].decode("utf-8", errors="ignore").rstrip(" .")
+    parts = [number, field_value(doc["fields"], "client_full_name"), CATALOG.get(doc.get("template_key"), {}).get("filename", "")]
+    # Reserve room for all three parts, the collision suffix and extension.
+    clean = [re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", part).strip(" .-") for part in parts]
+    sizes = [len(part.encode()) for part in clean]
+    while sum(sizes) > 236:
+        longest = sizes.index(max(sizes))
+        sizes[longest] = max(0, sizes[longest] - max(1, (sum(sizes) - 236) // 3))
+    stem = " ".join(part.encode()[:size].decode(errors="ignore").rstrip(" .")
+                    for part, size in zip(clean, sizes) if part)
     if not stem:
-        stem = "letter-" + re.sub(r"[^a-zA-Z0-9_-]", "_", doc["id"][:12])
+        stem = "letter-" + re.sub(r"[^a-zA-Z0-9_-]", "-", doc["id"][:12])
     if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", stem.split(".")[0], re.I):
-        stem = "_" + stem
-    registered = field_value(doc["fields"], "incoming_date")
-    if registered and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", registered):
-        stem += "_" + ".".join(reversed(registered.split("-")))
+        stem = "-" + stem
     name = stem + ".docx"
     suffix = 1
     while name.casefold() in used:
@@ -64,7 +71,7 @@ def export_letters(document_id=None, expected_template=None, ids=None):
     return letter_download(document_id, expected_template, ids)[1]
 
 
-def letter_download(document_id=None, expected_template=None, ids=None):
+def letter_download(document_id=None, expected_template=None, ids=None, rendered=None):
     documents = letter_documents(document_id)
     if ids is not None:
         documents = [doc for doc in documents if doc["id"] in ids]
@@ -89,7 +96,10 @@ def letter_download(document_id=None, expected_template=None, ids=None):
             path = direct_path
         if path not in templates:
             templates[path] = WordTemplate(path, FILTERS)
-        return templates[path].render(context)
+        content = templates[path].render(context)
+        if rendered is not None:
+            rendered.append(doc["id"])
+        return content
 
     if document_id is not None:
         return letter_filename(documents[0], set()), render(documents[0])
