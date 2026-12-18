@@ -70,7 +70,8 @@ export function Field({ field, options = [], active, onFocus, onChange, onConfir
       : field.type === 'select' ? <SubjectPicker field={field} options={options} onFocus={onFocus} onChange={onChange} />
       : <label onClick={onFocus}>
         <span>{field.label}</span>
-        {['osp_name', 'osp_address'].includes(field.key) ? <textarea className="osp-name" rows={4}
+        {['ssp_name', 'osp_name', 'osp_address'].includes(field.key) ? <textarea className="osp-name" rows={field.key === 'ssp_name' ? 2 : 4}
+          maxLength={1024}
           value={field.value ?? ''} onFocus={onFocus} onChange={event => onChange(event.target.value)} />
           : field.key === 'account_number' ? <AccountInput value={field.value} onFocus={onFocus}
             onChange={onChange} aria-invalid={invalid} placeholder={mask?.format} />

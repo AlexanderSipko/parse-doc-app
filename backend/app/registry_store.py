@@ -14,7 +14,8 @@ from . import incoming_numbers, osp_directory
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS osp_directory (
-    code TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, revision INTEGER NOT NULL
+    code TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, revision INTEGER NOT NULL,
+    ssp_name TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS ocr_settings (id INTEGER PRIMARY KEY CHECK(id=1), settings TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS people (
@@ -73,6 +74,7 @@ def connection():
     try:
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(SCHEMA + operation_events.SCHEMA)
+        osp_directory.ensure_schema(db)
         with db:
             yield db
     finally:

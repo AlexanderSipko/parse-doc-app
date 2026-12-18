@@ -13,7 +13,7 @@ test('The claimant is separate from the payment recipient', () => {
   assert.equal(result.fields.find(f => f.key === 'recipient_name').value, null);
 });
 
-test('28 required fields including one debtor identifier and repeating accounts', () => {
+test('29 required fields including one debtor identifier and repeating accounts', () => {
   const result = prepareReview({
     status: 'processed',
     fields: ['birth_year', 'resolution_title'].map(key => ({key, value: 'old'})),
@@ -21,7 +21,7 @@ test('28 required fields including one debtor identifier and repeating accounts'
       fields: [{key: 'account_number', value}, {key: 'amount', value: '100.00'}],
     })),
   });
-  assert.equal(result.fields.length, 28);
+  assert.equal(result.fields.length, 29);
   assert.ok(result.fields.every(field => !field.value));
   assert.deepEqual(result.accounts.map(a => a.fields.map(f => f.key)), [['account_number'], ['account_number']]);
 });
@@ -62,7 +62,7 @@ test('Direct company form places mandatory 10-digit INN after the name', () => {
 });
 
 test('Short form has only routing, debtor and debt fields, both forms start with the incoming number', () => {
-  const direct_fields = ['incoming_number', 'incoming_date', 'osp_code', 'osp_name', 'osp_address', 'resolution_number',
+  const direct_fields = ['incoming_number', 'incoming_date', 'osp_code', 'ssp_name', 'osp_name', 'osp_address', 'resolution_number',
     'resolution_date', 'proceeding_number', 'proceeding_date', 'client_full_name', 'client_inn', 'enforcement_amount'];
   const fields = [{key: 'debtor', value: 'Иванов Иван Иванович'}, {key: 'amount', value: '30 руб.'}];
   const result = prepareReview({status: 'processed', mode: 1, direct_fields, fields, accounts: []});
@@ -80,6 +80,7 @@ test('Short form has only routing, debtor and debt fields, both forms start with
     assert.equal(row.fields[0].key, 'incoming_number');
     assert.equal(row.fields[1].key, 'incoming_date');
     assert.ok(row.fields.some(f => f.key === 'osp_address'));
+    assert.equal(row.fields[row.fields.findIndex(f => f.key === 'osp_name') - 1].key, 'ssp_name');
     const code = row.fields.find(f => f.key === 'osp_code');
     assert.ok(editField(code, '01234').verified);
     assert.ok(!editField(code, '1234').verified);
@@ -206,4 +207,21 @@ test('СЭД сохраняет нули, разделяет пару и зап�
   assert.equal(parseIncomingPair('00-12 от 29.02.2025'), null);
   assert.ok(editField(date, todayMoscow()).verified);
   assert.ok(!editField(date, '9999-12-31').verified);
+});
+
+test('ССП подставляется отдельно от ОСП и меняется с подтверждением', async () => {
+  const { chooseOsp, ospChange, applyOsp } = await import('../src/osp.js');
+  const entry = { code: '00011', ssp_name: 'Региональная ССП', name: 'Районный ОСП', address: 'Город', revision: 3 };
+  const draft = prepare([{ key: 'osp_code', value: entry.code }]);
+  for (const row of [chooseOsp(draft, entry), applyOsp(draft, entry.code, entry)]) {
+    const field = row.fields.find(f => f.key === 'ssp_name');
+    assert.equal(field.value, entry.ssp_name);
+    assert.equal(field.verified, false);
+    assert.equal(ospChange(row), null);
+    const changed = updateReviewField(row, 'ssp_name', f => editField(f, 'Новая ССП'));
+    assert.equal(ospChange(changed).revision, 3);
+    assert.match(ospChange(changed).message, /Региональная ССП[\s\S]*Новая ССП/);
+    const next = chooseOsp(changed, { ...entry, code: '00012', ssp_name: '' });
+    assert.ok(!next.fields.find(f => f.key === 'ssp_name').value);
+  }
 });

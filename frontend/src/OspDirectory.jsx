@@ -40,7 +40,7 @@ export function OspLookup({ row, setResults }) {
     </button>
     {picker && <OspPicker onChoose={choose} />}
     {valid && <small role="status">{error || (ready && ospChange(row) && 'При сохранении потребуется подтвердить изменение общего справочника.') || feedback || (!ready ? 'Поиск ОСП…' : row.ospLookup.entry
-      ? 'Код найден. Сверьте название и адрес с документом.'
+      ? 'Код найден. Сверьте названия ССП, ОСП и адрес. Заполните недостающие данные.'
       : 'Новый код. При сохранении реквизиты попадут в справочник.')}</small>}
     {valid && error && <button className="subtle" type="button" onClick={() => setRetry(value => value + 1)}>
       Повторить поиск
@@ -72,8 +72,8 @@ export default function OspDirectory() {
   return <details className="admin-create">
     <summary>Справочник ОСП</summary>
     <div className="profile-card">
-      <p>CSV в UTF-8 до 5 МБ · <code>osp_code;osp_name;osp_address</code></p>
-      <p>Храните код как текст из пяти цифр. Коды, которых нет в файле, сохранятся.</p>
+      <p>CSV в UTF-8 до 5 МБ · <code>osp_code;osp_name;osp_address;ssp_name</code></p>
+      <p>Храните код как текст из пяти цифр. Коды, которых нет в файле, сохранятся. Пустое поле ССП или старый CSV из трёх столбцов сохранят прежнее название ССП.</p>
       <div className="osp-tools">
         <a className="subtle" href={ospCsvUrl} download><Download size={15} /> Выгрузить CSV</a>
         <input ref={input} hidden type="file" accept=".csv" onChange={upload} />

@@ -176,7 +176,14 @@ class PermissionsTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             api.submit(submission, self.session)
         submission.accounts[0].closed = True
+        ssp = next(f for f in submission.fields if f.key == "ssp_name")
+        ssp.value = ""
+        with self.assertRaises(HTTPException) as missing:
+            api.submit(submission, self.session)
+        self.assertIn("ssp_name", missing.exception.detail)
+        ssp.value = "Региональная ССП"
         self.assertEqual(api.submit(submission, self.session)["status"], "checked")
+        self.assertEqual(access.read_osp("01234", self.session)["entry"]["ssp_name"], "Региональная ССП")
         choice = api.TemplateChoice(key="notice")
         self.denied(api.select_template, "doc", choice)
         self.denied(api.letters, "doc")
@@ -321,6 +328,27 @@ class PermissionsTests(unittest.TestCase):
         with self.assertRaises(DirectoryConflict):
             store.save_document("other", "test.pdf", fields, [], osp_revision=2)
         self.assertIsNotNone(access.read_osp("05678", self.session)["entry"])
+
+    def test_ssp_migration_and_csv(self):
+        import sqlite3
+        from app import osp_directory as directory
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE osp_directory(code TEXT PRIMARY KEY, name TEXT, address TEXT, revision INTEGER)")
+            db.execute("INSERT INTO osp_directory VALUES ('00123', 'ОСП', 'Адрес', 3)")
+            db.commit()
+            directory.ensure_schema(db)
+            directory.ensure_schema(db)
+            self.assertEqual(directory.lookup(db, "00123")["ssp_name"], "")
+            record = directory.normalize("00123", "ОСП", "Адрес", "Главное  управление")
+            with self.assertRaises(directory.DirectoryConflict):
+                directory.put(db, record)
+            directory.put(db, record, confirmed_revision=3)
+            self.assertEqual(directory.search(db, "главное", 0)["items"][0]["revision"], 4)
+            self.assertEqual(list(directory.parse_csv(directory.export_csv(db))), [record])
+            old = "osp_code;osp_name;osp_address\n00123;ОСП;Новый адрес"
+            directory.put(db, next(iter(directory.parse_csv(old.encode()))), admin_import=True)
+            self.assertEqual(directory.lookup(db, "00123")["ssp_name"], "Главное управление")
 
     def test_staff_search_by_code_or_name(self):
         from io import BytesIO

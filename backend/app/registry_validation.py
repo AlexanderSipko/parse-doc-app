@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 # Required keys from the verification form. Account numbers are checked separately.
 REQUIRED_FIELDS = (
-    "incoming_number", "incoming_date", "osp_code", "osp_address",
+    "incoming_number", "incoming_date", "osp_code", "ssp_name", "osp_address",
     "resolution_date", "resolution_number", "proceeding_number", "proceeding_date",
     "osp_name", "client_full_name", "claimant", "enforcement_subject",
     "enforcement_amount", "remaining_amount", "principal_debt", "enforcement_fee",
@@ -18,7 +18,7 @@ REQUIRED_FIELDS = (
 
 DEBTOR_FIELDS = ("birth_date", "client_inn")
 DIRECT_FIELDS = (
-    "incoming_number", "incoming_date", "osp_code", "osp_name", "osp_address", "resolution_number", "resolution_date",
+    "incoming_number", "incoming_date", "osp_code", "ssp_name", "osp_name", "osp_address", "resolution_number", "resolution_date",
     "proceeding_number", "proceeding_date", "client_full_name", "enforcement_amount",
 )
 

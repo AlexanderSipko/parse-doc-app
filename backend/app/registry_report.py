@@ -135,7 +135,7 @@ def build_report(db):
             key = field["key"]
             before = original["fields"].get(key) if original else None
             after = values[key]
-            if key in ("incoming_number", "incoming_date"):
+            if key in ("incoming_number", "incoming_date", "ssp_name"):
                 result = "Ручной ввод"
             elif not original:
                 result = "Нет исходных данных"

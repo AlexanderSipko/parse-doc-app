@@ -13,12 +13,12 @@ class ReviewValidationTests(unittest.TestCase):
         self.assertEqual(letter_filename(old, set()), "00-23.docx")
 
     def test_form_contract(self):
-        self.assertEqual(len(set(REQUIRED_FIELDS)), 27)
+        self.assertEqual(len(set(REQUIRED_FIELDS)), 28)
         payload = process_payload({
             "fields": [{"key": key} for key in (*REQUIRED_FIELDS, "client_inn", "resolution_title", "birth_year", "birth_date")],
             "accounts": [{"fields": [{"key": "account_number"}, {"key": "bik"}]}],
         })
-        self.assertEqual(len(payload["fields"]), 29)
+        self.assertEqual(len(payload["fields"]), 30)
         self.assertEqual(payload["accounts"][0]["fields"], [{"key": "account_number"}])
 
     def test_account_fields(self):

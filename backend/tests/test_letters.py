@@ -125,6 +125,19 @@ class LetterTests(unittest.TestCase):
             with ZipFile(BytesIO(output)) as letter:
                 self.assertGreaterEqual(letter.read("word/document.xml").count(b"<w:br"), 2)
 
+    def test_ssp_above_osp_in_every_template(self):
+        from app.letters import FILTERS, letter_context
+        context = letter_context(store.letter_documents("a")[0])
+        context["fields"].update(osp_name="Районный ОСП", osp_address="Москва", incoming_number="123")
+        for path in TEMPLATE.parent.glob("*.docx"):
+            template = WordTemplate(path, FILTERS)
+            self.assertIn("В Районный ОСП", read_text(template.render(context)))
+            context["fields"]["ssp_name"] = "Региональная ССП"
+            with ZipFile(BytesIO(template.render(context))) as doc:
+                xml = doc.read("word/document.xml").decode()
+                self.assertRegex(xml, r"В Региональная ССП</w:t><w:br/><w:t[^>]*>Районный ОСП")
+            del context["fields"]["ssp_name"]
+
     def test_split_word_runs(self):
         template = WordTemplate(TEMPLATE, {})
         template.parts["word/document.xml"] = (

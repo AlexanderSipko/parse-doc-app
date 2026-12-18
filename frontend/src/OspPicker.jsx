@@ -40,15 +40,15 @@ export default function OspPicker({ onChoose }) {
       <button type="button" className="subtle" aria-label="Закрыть" onClick={() => onChoose(null)}><X size={16} /></button>
     </div>
     <label className="registry-search"><Search size={16} />
-      <input autoFocus type="search" maxLength={100} aria-label="Код или название ОСП"
-        placeholder="Код или часть названия" value={query} onChange={event => changePage(0, event.target.value)} />
+      <input autoFocus type="search" maxLength={100} aria-label="Код, название ОСП или ССП"
+        placeholder="Код, название ОСП или ССП" value={query} onChange={event => changePage(0, event.target.value)} />
     </label>
     {!result && <p role="status">Поиск…</p>}
     {result?.error && <p role="alert">{result.error}</p>}
     {result?.items?.length === 0 && <p role="status">{query.trim() ? 'Совпадений нет. Попробуйте часть названия.' : 'Справочник пока пуст.'}</p>}
     <div className="osp-options" key={offset}>
       {result?.items?.map(entry => <button key={entry.code} type="button" onClick={() => onChoose(entry)}>
-        <b>{entry.code}</b><span>{entry.name}<small>{entry.address}</small></span>
+        <b>{entry.code}</b><span>{entry.ssp_name && <small>{entry.ssp_name}</small>}{entry.name}<small>{entry.address}</small></span>
       </button>)}
     </div>
     {result?.items && (offset > 0 || result.more) && <div className="osp-picker-heading">

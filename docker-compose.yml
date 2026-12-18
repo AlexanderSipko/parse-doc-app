@@ -1,3 +1,5 @@
+name: parse-doc
+
 services:
   backend:
     build: ./backend

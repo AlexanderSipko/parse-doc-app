@@ -15,6 +15,7 @@ export const reviewSections = [
     { key: 'proceeding_number', row: 'proceeding', label: 'Номер ИП / СД' },
     { key: 'proceeding_date', row: 'proceeding', label: 'Дата ИП / СД', type: 'date' },
     { key: 'osp_code', label: 'Код по ВКСП', mask: 'osp' },
+    { key: 'ssp_name', label: 'Наименование ССП' },
     { key: 'osp_name', label: 'Наименование ОСП' },
     { key: 'osp_address', label: 'Адрес ОСП' },
   ] },
